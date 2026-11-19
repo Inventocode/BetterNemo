@@ -497,6 +497,7 @@
                 log("bn heart", heart);
                 return true;
         }
+        log("ohno! no heart! 😭");
         return false;
     }
 
@@ -1199,8 +1200,8 @@
                 log("扩展数据", extData);
                 function installAllExt() {
                     for (const key of Object.keys(extData))
-                        if (typeof extData[key] === "string") Object.keys(extData).forEach(key => installExt(extData[key]));
-                        else Object.keys(extData).forEach(key => installExt(extData[key]._sourceCode, true, key));
+                        if (typeof extData[key] === "string") installExt(extData[key]);
+                        else installExt(extData[key]._sourceCode, true, key);
                 }
                 if (isPlayer()) {
                     if (!kn.stageUtils) knNewToast("角色对象不可用！", "icn_error", 100000);
@@ -1292,7 +1293,6 @@
                         }
                         break;
                 }
-            } else {
                 // 保存
                 if (env === e.k3 || env === e.k4)
                     if (url.startsWith("https://upload.qiniup.com/putb64/-1/")) {
@@ -1495,7 +1495,7 @@
             initializeCards();
             pageLoading.knmk = false;
         }
-        loadKnmkExt();
+        // loadKnmkExt();
         extShopBtn.addEventListener("click", async () => {
             const downloaded = storage.get("downloadedExts") || [];
             function getName(filename) {
@@ -2141,12 +2141,11 @@
             const extData = BN_CUEL_BRIDGE.WORK_EXT_DATA[extDataKey];
             if (!extData) return;
             Object.keys(extData).forEach(key => {
-                log('安装扩展', extData[key].title);
+                log("安装扩展", extData[key].title);
                 installExt(extData[key]._sourceCode, true, key);
             });
         }
-        if (BN_CUEL_BRIDGE.WORK_EXT_DATA === null)
-            BN_CUEL_BRIDGE.on('workExtDataLoaded', installAll);
+        if (BN_CUEL_BRIDGE.WORK_EXT_DATA === null) BN_CUEL_BRIDGE.on("workExtDataLoaded", installAll);
         else installAll();
     }
     // ==================== 修复问题 ====================
@@ -2201,7 +2200,6 @@
      * 按顺序获取依赖、安装示例扩展、启动工具箱刷新
      */
     async function main() {
-
         if (env !== e.bn) {
             log("获取 webpack require...");
             // 获取 webpack require
@@ -2215,7 +2213,9 @@
         log("获取 heart...");
 
         // 获取 heart 核心对象
-        while (!heart && !(await getHeart())) {
+        await getHeart();
+        while (!heart) {
+            await getHeart();
             await new Promise(resolve => requestAnimationFrame(resolve));
         }
         log("成功获取 heart", heart);
