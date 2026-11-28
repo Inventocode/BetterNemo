@@ -287,11 +287,12 @@
         }
     }
     const storage = new Storage(SCRIPT_NAME);
-    if (![e.kn, e.knp].includes(env)) {
+    if (![e.kn, e.knp].includes(env)) (async () => {
+        await getElement('body');
         addStyle(`.ant-message {font-feature-settings: "tnum","tnum";box-sizing: border-box;color: rgba(0,0,0,.85);font-size: 14px;font-variant: tabular-nums;left: 0;line-height: 1.5715;list-style: none;margin: 0;padding: 0;pointer-events: none;position: fixed;top: 8px;width: 100%;z-index: 1010}.ant-message-notice {padding: 8px;text-align: center}.ant-message-notice-content {background: #fff;border-radius: 2px;box-shadow: 0 3px 6px -4px rgba(0,0,0,.12),0 6px 16px 0 rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05);display: inline-block;padding: 10px 16px;pointer-events: all; border-radius: 12px;}.ant-message-success .anticon {color: #52c41a}.ant-message-error .anticon {color: #ff4d4f}.ant-message-warning .anticon {color: #faad14}.ant-message-info .anticon,.ant-message-loading .anticon {color: #1890ff}.ant-message .anticon {font-size: 16px;margin-right: 8px;position: relative;top: 1px}.ant-message-notice.ant-move-up-leave.ant-move-up-leave-active {animation-duration: .3s;animation-name: MessageMoveOut}@keyframes MessageMoveOut {0% {max-height: 150px;opacity: 1;padding: 8px}to {max-height: 0;opacity: 0;padding: 0}}.ant-message-rtl,.ant-message-rtl span {direction: rtl}.ant-message-rtl .anticon {margin-left: 8px;margin-right: 0}.IconFont_wrapper__FPeRA {-webkit-font-smoothing: antialiased;color: inherit;display: inline-block;font-style: normal;line-height: 0;text-align: center;text-rendering: optimizeLegibility;text-transform: none;vertical-align: -.125em; font-size: 24px;}`);
         //prettier-ignore
         document.body.insertAdjacentHTML("afterbegin", `<svg aria-hidden="true" width="0" height="0" style="position: absolute; overflow: hidden;"><symbol id="icn_success" viewBox="0 0 1024 1024"><path d="M512 85.333333c235.648 0 426.666667 191.018667 426.666667 426.666667s-191.018667 426.666667-426.666667 426.666667S85.333333 747.648 85.333333 512 276.352 85.333333 512 85.333333z" fill="#25CC7D" p-id="3769"></path><path d="M753.066667 351.573333a42.666667 42.666667 0 0 1 7.893333 55.893334l-3.242667 4.266666-256 298.666667-0.768 0.810667-0.938666 1.152a42.624 42.624 0 0 1-1.152 1.152l2.858666-3.072a43.008 43.008 0 0 1-27.648 14.634666 42.837333 42.837333 0 0 1-25.856-5.333333l-1.408-0.853333-1.962666-1.28-1.109334-0.810667-170.666666-128a42.666667 42.666667 0 0 1 46.72-71.210667l4.48 2.944 138.666666 103.978667 229.973334-268.288a42.666667 42.666667 0 0 1 60.16-4.608z" fill="#FFFFFF" p-id="3770"></path></symbol><symbol id="icn_warn" viewBox="0 0 1024 1024"><path d="M585.813333 191.573333l321.365334 555.008a85.333333 85.333333 0 0 1-73.813334 128.085334H190.634667a85.333333 85.333333 0 0 1-73.856-128.085334L438.144 191.573333a85.333333 85.333333 0 0 1 147.712 0z" fill="#FFB029" p-id="3935"></path><path d="M498.346667 648.533333a1462.357333 1462.357333 0 0 0-14.378667-96.085333 1128.96 1128.96 0 0 0-6.698667-33.536c-2.048-9.344-3.84-18.133333-5.376-26.410667a302.933333 302.933333 0 0 1-3.669333-25.173333c-0.853333-8.576-1.28-18.602667-1.28-30.08 0-10.282667 1.322667-19.541333 4.053333-27.733333 2.730667-8.106667 6.4-15.104 10.922667-20.821334 4.608-5.76 9.728-10.112 15.488-13.141333a36.992 36.992 0 0 1 17.322667-4.522667 37.546667 37.546667 0 0 1 17.664 4.522667c5.717333 2.986667 10.837333 7.381333 15.317333 13.141333 4.48 5.717333 8.064 12.672 10.794667 20.864 2.730667 8.149333 4.096 17.408 4.096 27.690667a299.605333 299.605333 0 0 1-4.821334 55.253333c-1.450667 8.277333-3.2 17.066667-5.248 26.453334-2.048 9.301333-4.266667 20.48-6.741333 33.493333-2.389333 13.056-4.992 28.458667-7.68 46.250667a1718.613333 1718.613333 0 0 0-6.442667 49.834666 16.725333 16.725333 0 0 1-16.64 14.762667 16.810667 16.810667 0 0 1-16.682666-14.762667z m-23.552 85.632c0-5.461333 1.024-10.666667 3.072-15.616a37.76 37.76 0 0 1 8.576-12.8c3.712-3.626667 7.936-6.485333 12.714666-8.618666a37.674667 37.674667 0 0 1 15.573334-3.2 40.789333 40.789333 0 0 1 28.714666 11.818666 40.789333 40.789333 0 0 1 11.861334 28.416 38.656 38.656 0 0 1-11.818667 28.288 41.344 41.344 0 0 1-28.714667 11.392 39.210667 39.210667 0 0 1-15.616-3.072 42.794667 42.794667 0 0 1-12.714666-8.32 36.565333 36.565333 0 0 1-8.576-12.544 40.277333 40.277333 0 0 1-3.072-15.744z" fill="#FFFFFF" p-id="3936"></path></symbol><symbol id="icn_error" viewBox="0 0 1024 1024"><path d="M512 85.333333c235.648 0 426.666667 191.018667 426.666667 426.666667s-191.018667 426.666667-426.666667 426.666667S85.333333 747.648 85.333333 512 276.352 85.333333 512 85.333333z" fill="#F26B5C" p-id="4131"></path><path d="M703.744 334.634667a42.666667 42.666667 0 0 1 3.968 56.32l-3.541333 4.010666-132.309334 136.96 137.642667 132.949334a42.666667 42.666667 0 0 1-55.893333 64.256l-4.010667-3.498667-137.002667-132.309333-132.906666 137.642666a42.666667 42.666667 0 0 1-64.256-55.893333l3.498666-4.010667 132.266667-137.002666L313.6 401.152a42.666667 42.666667 0 0 1 55.893333-64.256l4.010667 3.498667 136.96 132.266666 132.949333-137.6a42.666667 42.666667 0 0 1 60.330667-0.426666z" fill="#FFFFFF" p-id="4132"></path></symbol></svg>`);
-    }
+    })();
     async function knNewToast(text, icon = "", timeoutOrConfirmText = 5000, confirmCallback = null) {
         // if (![e.kn, e.knp].includes(env)) return;
         if (text.includes("\n")) {
@@ -1028,7 +1029,8 @@
                                 blinkErrorText: msgs.join(" "),
                                 description: msgs.join(" "),
                             });
-                        else console[type](...msgs);
+                        
+                        console[type](...msgs);
                     }
                     try {
                         const utils = {
@@ -1248,7 +1250,7 @@
                                     const workObject = JSON.parse(this.responseText);
                                     processResponseText(JSON.stringify(workObject));
                                 } catch (_) {
-                                    knNewToast("作品数据非JSON，尝试解码", "icn_warn");
+                                    // knNewToast("作品数据非JSON，尝试解码", "icn_warn");
                                     const BCMKN_SALT = new Uint8Array(Array.from({ length: 31 }, (_, i) => i));
                                     async function deriveAesKey() {
                                         const hashBuffer = await crypto.subtle.digest("SHA-256", BCMKN_SALT);
@@ -1780,13 +1782,14 @@
                 for (const id of Object.keys(webpackReq.m)) {
                     try {
                         const cacheEntry = webpackReq(id);
-                        if (cacheEntry.i8)
-                            if (cacheEntry.i8.startsWith("1.")) {
-                                checkKnUpdate(cacheEntry.i8);
+                        const versionStr = cacheEntry.i || cacheEntry.i8;
+                        if (versionStr)
+                            if (versionStr.startsWith("1.")) {
+                                checkKnUpdate(versionStr);
                                 (async () => {
                                     while ((await getElement("#init-loading")).style.display !== "none") await new Promise(resolve => requestAnimationFrame(resolve));
-                                    log("KittenN Version", cacheEntry.i8);
-                                    knNewToast("当前 KittenN 版本：" + cacheEntry.i8, "icn_success", 5000);
+                                    log("KittenN Version", versionStr);
+                                    knNewToast("当前 KittenN 版本：" + versionStr, "icn_success", 5000);
                                 })();
                             }
                     } catch (e) {}
@@ -2183,14 +2186,45 @@
                 observer.observe(targetNode, config);
             })();
         }
+        if (env === e.kn) {
+            setInterval(() => {
+                document.querySelectorAll('g.blocklyDraggable > g.text > path.blocklyPath[fill="rgba(0, 0, 0, 1)"],g.blocklyDraggable > g.math_number > path.blocklyPath[fill="rgba(0, 0, 0, 1)"]')
+                .forEach(ele => ele.setAttribute('fill',ele.getAttribute('stroke')))
+            }, 1000);
+            
+        }
     }
 
     window._t = {
+        _testMethods: {},
         getBlockDefine: getBlockDefine,
         newBlock: blockId => {
             const newBlock = Blockly.mainWorkspace.new_block(blockId);
             (newBlock.init_svg(), newBlock.render());
         },
+        testMethod: method => {
+            const testID = String(Math.floor(Math.random()*899999)+100000);
+            _t._testMethods[testID] = method;
+            installExt(`
+const utils = require("utils");
+exports.extension = {
+    type: "TEST_${testID}",
+    title: "${testID}",
+    icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAADTklEQVR4AexYy1HcQBB90m4AdgaQAb6bNcrAKuw7ZAARGCIAR2B8dlGyIxC1y91kYGdg7gjk1z3gXX1Wms/uuig0Na3SdE+/ntejGUkT45mXgcD/nsBhBoYZCMzA8AgFJjDYfT0zkOVbuJweILs+U7mcHiHLXwWPtgVg9QSy6Rkw/oU4+gKURypxJLo/UFvLKAJUcYBv0zWb5UDEQWNJoS27JrElZg/16ghks0+Mv0fpqSUfLe3b08/OvDoCQEfmUSskUdP4Nu0JZPkOF2b7YhQb4LBIoy18y5uzJQtdF/+saUN7sSeAcc6FKYsxb+4oYxn8FUO4CLsvVBm8iSFrJFuwdN46EMANTNmBBNKARoF094qSOMnHRMgaAMViggBiQ8pTLLnvlLjTWjEWKZtPwAzEgBqY2pCqGMSqDF5jWaHaE0iTW6BIiLpAYvQTsnWGCIhRHTxnMmEsRrKo9gQErEGCixGQBRcgigEWJoYJ0hhsWVY3AgIqAYriWG77pfwNiKA/o4Ip2HAr7gTs8bmwJ9tIKQCzi7UUBwJriR8MOhAITmEgwAuYAfmGz2Yl9/u5jPXFE5i7mrtg1uNI7Fq3etNiBiLZ4+t+m2q/7wtkQaA4JMhJVaILtldco3MC1uLcJ9R11n4CaXLDj7TTiuDutBPVy3j3uRIj3WXMhC/CbrB+Au3+/W/Wdr8urRemHwF95esnQteAHGzEUkwHl8eufgTUOZ5/z2s75BJ/9/WOfR1R3H319m04lj8aKkuFP4Hx+J1ljL5ufPaL3sW6DMSPgJy0AbLlYQWF/9OjnP/ZWz5Y7gSy6YH5uddwtyiK5PGbXxX2Fy5clLL30yXi4P1IuBHQ4xM5JmRMU1Poz/n9GzZlRvg48K67Sp8T/U9IJ/JjJH708CNhT0AObOU04t/5T3nIF4/ZiWQLlBcPim08UI9IMmtsHBpniD801Ikt3X1Nv/mLUP3gTcKewP2IJxHg8wopksHm54QQ2Z9cIH17DDMw6Qtmm23qxGY01avpOyfxMNqrdljesifwYSJ79Ylm2ARcjupjEcyH0jxSy4i24NoTEGcJ4gAuLk6yPzmvzJyFsxsBC8BNd1kPgQ2yGAhsMNmtoYYZaE3LBpXPfgb+AgAA//9+2zY1AAAABklEQVQDAMAwNXAWcNNyAAAAAElFTkSuQmCC",
+    color: "#00AFC3",
+    methods: [{
+        type: "test",
+        message0: "test block ${testID}",
+        args0: [],
+        function: _t._testMethods["${testID}"],
+    }],
+    events: [],
+    toolbox: [
+        { type: "method", block: "test" },
+    ],
+};
+`);
+        }
     };
 
     // ==================== 主函数 ====================
@@ -2297,8 +2331,21 @@
             // testExtension("other/柠支付.cue.js");
             // testExtension("other/调试.cue.js");
         }
-        // testExtension("other/[豆包]HTTP扩展.cue.js");
-        const SCRIPT_UPDATE_DESC = ["# 2026.8.28", "更新 [CUEP] 扩展安装提示", "修复 获取 Webpack Require 时 chunk 冲突", "# 2026.8.27", "更新 [KNP] 积木快速搜索", "更新 脚本更新提示", "修复 [CUEP] 图标异常", "# 2026.8.24", "修复 [CUEP] 扩展无法获取画笔对象", "新增 脚本更新提示"]
+        const SCRIPT_UPDATE_DESC = 
+`# 2026.11.22
+修复 [KN] 更新 1.8.52 后无法检测更新
+修复 [KN] 扩展无法被保存到作品中
+# 2026.8.28
+更新 [播放器] 扩展安装提示
+修复 获取 Webpack Require 时 chunk 冲突
+# 2026.8.27
+更新 [KN] 积木快速搜索
+更新 脚本更新提示
+修复 [播放器] 图标异常
+# 2026.8.24
+修复 [播放器] 扩展无法获取画笔对象
+新增 脚本更新提示`
+            .split('\n')
             .map(text => {
                 let dot = `<i style="font-size:24px;margin-right:10px;line-height: 0;"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" viewBox="0 0 1024 1024"><path d="M512 512m-213.333333 0a213.333333 213.333333 0 1 0 426.666666 0 213.333333 213.333333 0 1 0-426.666666 0Z" fill="#D9D9D9" p-id="10239"></path></svg></i>`;
                 let tag = text.split(" ")[0];
