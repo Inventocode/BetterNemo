@@ -1,0 +1,23 @@
+{
+  "name": "better-nemo",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0-dev",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:sync": "node scripts/build.mjs --sync",
+    "dev": "node scripts/build.mjs --watch --sync",
+    "sync": "node scripts/build.mjs --sync",
+    "verify": "node scripts/verify.mjs",
+    "verify:bn": "node scripts/verify-bn.mjs",
+    "verify:all": "node scripts/verify.mjs && node scripts/verify-bn.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "check": "node scripts/build.mjs && node scripts/verify.mjs && node scripts/verify-bn.mjs && node scripts/smoke.mjs",
+    "package": "node scripts/package.mjs",
+    "package:ci": "node scripts/package.mjs --yes",
+    "player": "node scripts/build.mjs && node scripts/player-build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

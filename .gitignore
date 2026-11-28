@@ -3,6 +3,30 @@ other
 icon
 build
 
+# 依赖
+node_modules/
+package-lock.json
+
+# 构建产物：只保留运行时需要的三个文件入库（其余为可再生成的中产物）
+dist/*
+!dist/loader.js
+!dist/utils.js
+!dist/CUELoader.user.js
+
+# 日志与临时文件
+*.log
+*.tmp
+*.tmp.*
+.DS_Store
+Thumbs.db
+
+# 本地配置
+.vscode/
+.workbuddy/
+*.local
+.env
+.env.*
+
 template.html
 desktop.ini
 
@@ -12,6 +36,7 @@ version/archive
 version/archive[0-9][0-9][0-9][0-9]
 version/*.*
 version/assets/webview/assets
-version/assets/webview/better-nemo
+version/assets/webview/dist
 version/assets/webview/workspace.html
 version/assets/webview/loader.js
+version/assets/webview/style.css

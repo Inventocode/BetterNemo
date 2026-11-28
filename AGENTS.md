@@ -1,0 +1,181 @@
+# AGENTS.md
+
+本文件为在此仓库工作的 AI 编码助手（以及新成员）提供项目上下文与协作约定。
+
+## 这个项目由两层组成（先读这一节）
+
+**BetterNemo ≠ CUELoader。** 仓库里是两套东西：
+
+| | **BetterNemo（BN 专有层）** | **CUELoader（跨宿主扩展引擎）** |
+| --- | --- | --- |
+| 职责 | 在编程猫 Nemo App 的 WebView 里做引导、加载动画、调试通道、原生桥接，并把作品数据与扩展数据互相转换 | 与宿主无关的「通用扩展（.cue.js）」加载器：抓 webpack require / heart、注册积木、刷工具箱、拦截 XHR |
+| 源码 | `bn/loader/` + `bn/utils/`（ESM） | `src/`（ESM 分层） |
+| 产物 | `loader.js` + `dist/utils.js` | `dist/CUELoader.user.js` |
+| 能否独立运行 | 不能，绑定 dsbridge / `_dsf` / `_dsaf` / `_dsb` | 能，同一份代码可作 Tampermonkey 脚本跑在 kitten / kitten4 / kn / knp |
+
+> ⚠️ `loader.js` 与 `dist/*.js` 都是**构建产物**（`loader.js`、`dist/loader.js`、`dist/utils.js` 文件头带 `AUTO-GENERATED`）。改它们请改 `bn/` 或 `src/` 下的源码再 `npm run build`，直接改会被下次构建覆盖。
+> 目录 `better-nemo/` 已删除，运行时统一从 `dist/` 读取。
+
+### 启动链路（真实顺序）
+
+```
+workspace.html
+  ├─ <script>const BetterNemoVersion = "..."</script>   ← 版本号先由页面注入
+  └─ <script src="loader.js">                          ← bn/loader 的产物
+        │
+        ├─ installHooks()  往 Object.prototype 挂模块路径 key，接管宿主 webpack 模块
+        ├─ window.BN_CUEL_BRIDGE = bridge             ← 两层的通信总线
+        ├─ startDebugServer() / loadStyle("style.css")
+        └─ 顺序加载 dist/utils.js → dist/CUELoader.user.js → workspace.bundle.*.js
+```
+
+### 两层的契约：`BN_CUEL_BRIDGE`
+
+唯一的跨层接口，改一侧必须同步另一侧：
+
+| 方向 | 字段 | 语义 |
+| --- | --- | --- |
+| CUELoader → utils | `CUE_EXTS` | 已安装扩展注册表，供保存时序列化 |
+| CUELoader → utils | `installExt(code)` | BN 层「自定义(选择文件)」导入时反向调用 |
+| utils → CUELoader | `WORK_EXT_DATA` | 从作品里解析出的扩展数据（`{CUE: {...}}`） |
+| utils → CUELoader | `emit("workExtDataLoaded")` | 数据就绪通知（可能晚于 CUELoader 加载） |
+
+**持久化载体**：扩展数据以 `<BN_WORK_EXT_DATA>{json}</BN_WORK_EXT_DATA>` 追加在作品 XML 首个块末尾。保存时 `bn/utils/native.js` 劫持 `dsbridge.call`（`REQUEST_ALL_SAVE_DATA`）写入；加载时劫持 `_dsaf.postMessageAsyn`（`LOAD_BCM`）剥离还原。
+
+改这段 = 改**存档格式**，必须向后兼容旧作品。
+
+### 跨层全局契约（改名前先全局搜索）
+
+`bn/loader/index.js` 末尾把这些显式挂到 `window`，`bn/utils` 与历史扩展通过它们交互：
+
+```
+hook, get_run_mgr, loadScript, loadStyle, hideLoader, setLoaderInfo,
+isPhoneTestEnv, isPCTestEnv, isCloudflareEnv, extensionMgrLog, extensionMgrError,
+EventEmitter, DroidNetClient, selectFileFromDevice, dnc, getBrowserVersion,
+debugServer, WS_DEBUG_SERVER, HTTP_DEBUG_SERVER
+```
+
+`bn/utils/index.js` 额外挂出扩展作者 API：`regToolbox / regBlocks / regDomainFunction / rewriteDomainFunction / regAction / regSimpleEvent / emitSimpleEvent / checkRootBlock / getEventParams / defineEventParam / waitHook / waitGetGlobal / str2xml`。
+
+CUELoader 只依赖三个：`BN_CUEL_BRIDGE`、`BetterNemoVersion`、`HookRuntime`。
+
+## 目录结构
+
+```
+loader.js                ① 生成物：bn/loader/ → 引导器
+bn/
+  loader/                ① 引导层源码
+    index.js             入口：按固定顺序装配以下模块
+    hooks.js             Object.prototype 模块钩子
+    bridge.js            BN_CUEL_BRIDGE
+    env.js               环境探测 + 调试端点 + PLAYER
+    loading.js           加载动画遮罩 + setLoaderInfo
+    debug.js             console/错误转发到本地 WS
+    droidnet.js          DroidNetClient + 扩展文件选择器
+    io.js                loadScript/loadStyle/getBrowserVersion
+    pctest.js            电脑端测试时隐藏舞台
+    util.js              get_run_mgr / 扩展管理日志
+  utils/                 ① BN 运行时工具层源码
+    index.js             聚合导出 + 启动 hijackNative()
+    wait.js              等待宿主就绪的探针
+    blocks.js            积木盒与解释器注册
+    actions.js           事件注册
+    params.js            事件参数积木
+    register.js          批量注册积木
+    state.js             blockObjects / rootBlockChecks
+    native.js            dsbridge 劫持 + 作品扩展数据注入
+src/                     ② CUELoader 源码
+  core/                  env.js / store.js / utils.js
+  adapters/              base.js + kitten/kitten4/kn/knPlayer/bn + index.js
+  ui/                    theme.js / toast.js / shop.js
+  features/              install/import/workdata/toolbox/knpro/bn/fix/expose/main
+  index.js  meta.txt  vendor/
+scripts/                 构建、校验、打包脚本
+dist/                    构建产物；仅 loader.js / utils.js / CUELoader.user.js 入库，
+                         其余（*.min.js、meta.json、site/）为可再生成中产物（gitignore）
+version/assets/webview/  升级包静态资源 + 打包时写入的运行时文件
+classes*_smali/ other/ res/ icon/   逆向资源与存档（gitignore，勿动）
+```
+
+## 架构约定（`src/`，即 CUELoader）
+
+- 环境差异一律走 `src/adapters/`。**禁止在业务模块写 `switch (env)`**。
+- `Adapter` 接口：`getWebpackReq` / `getHeart` / `reloadToolbox` / `addMenuButton` / `interceptXhr` / `applyFix` / `getStageTarget`。
+- `kitten4` 继承 `kitten`，`knPlayer` 继承 `kn`。
+- 共享可变状态在 `src/core/store.js`，用 `setWebpackReq` / `setHeart` 赋值（import 绑定不可变）。
+- 依赖方向 `core ← adapters ← features/ui`；**`adapters → features` 禁止**（`interceptXhr` 用 ctx 注入规避循环）。
+
+## 开发流程
+
+```bash
+npm install          # 首次
+
+npm run dev          # watch + 自动同步到运行时路径，改 src/ 或 bn/ 立即生效
+npm run build        # 一次性构建到 dist/
+npm run build:sync   # 构建并同步（等价于 dev 的单次版）
+npm run check        # build + verify + verify:bn + smoke，提交前必跑
+```
+
+`npm run dev` / `build:sync` 的同步映射：
+
+| 产物 | 落地到 |
+| --- | --- |
+| `dist/loader.js` | `loader.js` |
+
+其余产物留在 `dist/` 原地，`loader.js` 直接按 `dist/utils.js`、`dist/CUELoader.user.js` 引用。
+
+只有 `loader.js` 需要同步到根目录（页面用 `<script src="loader.js">` 引入）；它引用的两个文件本来就在 `dist/`。
+
+### 校验脚本与基线
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run verify` | CUELoader：对比产物与基线的 `window.*` 赋值、函数清单 |
+| `npm run verify:bn` | BN 层：在 mock DOM 中分别加载新旧 bundle，对比全局键、`Object.prototype` 钩子、`BN_CUEL_BRIDGE` 形状、`regBlocks` 真实调用结果 |
+| `npm run smoke` | mock DOM 下加载 CUELoader 产物，验证加载期无异常 |
+
+> 两个 verify 的基线固定为 `scripts/lib/baseline.mjs` 中的 `PRE_REFACTOR_REF`（重构前最后一个手写单体提交），因此**可长期复跑**；不会因为后续提交而漂移成「自己比自己」。可用 `--ref=<commit>` / `--baseline=<file>` 覆盖。
+
+## 打包流程
+
+```bash
+npm run package          # 构建 → 生成版本号 → 组装 → 打包（交互确认）
+npm run package:ci       # 非交互（--yes）
+npm run player           # 构建 dist/site（落地页 + player/）
+```
+
+`scripts/package.mjs`（替代已删除的 `version/snapshot.py`）做的事：
+
+1. 渲染 `template.html` → `version/assets/webview/workspace.html` + 根 `workspace.html`
+2. 拷贝运行时产物到 webview 根：`loader.js`、`style.css`，以及 `dist/{utils.js,CUELoader.user.js}`
+3. 打包 `version/assets` → `version/快照<ver>升级包.zip`（条目名 `assets/webview/...`，与原格式一致）
+4. 若 `git status` 显示 smali 有改动且能找到 `SMALI_JAR`（或 `build/lib/smali.jar`），把 `classes*.dex` 追加进包；找不到则**警告并跳过**（不再像旧脚本那样直接崩）
+5. 归档 `version/archive/<ver>.zip`，更新 `version/latest.txt`
+
+版本号规则：`yyMMdd.N`，N 由 `version/archive/` 中当天已有的包自动递增。
+
+注意事项：
+
+- 旧包默认保留，需要清理加 `--clean`（避免误删历史产物）。
+- `style.css` 现在会进包（旧脚本漏了它，导致加载动画样式 404）。
+- 包内布局：`assets/webview/{loader.js,workspace.html,style.css,dist/*}`，与 `loader.js` 的相对引用一致。
+
+## 代码风格
+
+- ESM，4 空格缩进，字符串优先双引号。
+- `//prettier-ignore` 的超长单行（内联 base64、vendored CSS）**不要格式化**。
+- 日志走 `log()` / `error()`（`src/core/utils.js`）或 `bn/loader/util.js` 的专用前缀函数，不要随意新增裸 `console`。
+- 这个项目靠真机验证：**顺手修复与功能改动分开提交**。
+
+## 提交与协作约定
+
+- 提交信息风格：`fix: ...`、`feat(...): ...`、`docs: ...`、`refactor: ...`，可用中文。
+- 生成物（`loader.js`、`dist/loader.js`、`dist/utils.js`、`dist/CUELoader.user.js`）需要入库，但**只能通过构建产生**。
+- 重构与功能修复分开提交。
+- 发布前：`npm run check` 全绿 + 真机回归（BN 编辑器 / BN Player / KN 编辑器 / Kitten4）。
+
+## 安全注意事项
+
+- `.cue.js` 在宿主运行时内以 `new Function` 执行，**本质是任意代码执行**。作品侧的「即将安装以下扩展」信任确认（`src/features/workdata.js`）不得削弱。
+- 不要提交密钥、token、内网地址。`bn/loader/env.js` 里的 `WS_DEBUG_SERVER` / `HTTP_DEBUG_SERVER`（`192.168.1.6`）是遗留调试配置，不要扩散。
+- `classes*_smali/` 与 BCMKN AES-GCM 解密仅用于兼容性适配，遵守相关条款，不要外传。

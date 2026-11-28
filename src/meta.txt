@@ -1,0 +1,16 @@
+// ==UserScript==
+// @name         CUELoader
+// @namespace    http://tampermonkey.net/
+// @version      preview
+// @description  我去，啥鱼没写介绍
+// @author       Inventocode
+// @match        https://kitten.codemao.cn*
+// @match        https://kitten4.codemao.cn*
+// @match        https://kn.codemao.cn/editor*
+// @match        https://player.codemao.cn/old/*
+// @match        https://player.codemao.cn/new/*
+// @match        https://kn.codemao.cn/player*
+// @match        https://kn.codemao.cn/view*
+// @grant        none
+// ==/UserScript==
+
