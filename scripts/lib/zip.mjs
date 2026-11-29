@@ -168,6 +168,9 @@ export function zipAddFile(zipFile, file, entryName) {
     cent.writeUInt32LE(body.length, 42);
 
     const newCd = Buffer.concat([cd, cent, nameBuf]);
+    // 新条目追加在 body 之后，中央目录的起始偏移必须越过这条新条目；
+    // 写成 body.length 会让 EOCD 指向旧位置，后续再次追加时会覆盖前一条。
+    const newCdOffset = body.length + local.length + nameBuf.length + payload.length;
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0);
     end.writeUInt16LE(0, 4);
@@ -175,7 +178,7 @@ export function zipAddFile(zipFile, file, entryName) {
     end.writeUInt16LE(count + 1, 8);
     end.writeUInt16LE(count + 1, 10);
     end.writeUInt32LE(newCd.length, 12);
-    end.writeUInt32LE(body.length, 16);
+    end.writeUInt32LE(newCdOffset, 16);
     end.writeUInt16LE(0, 20);
 
     fs.writeFileSync(tmp, Buffer.concat([body, local, nameBuf, payload, newCd, end]));
