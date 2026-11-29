@@ -902,6 +902,29 @@
     move-object v1, v0
 
     :goto_9
+    if-eqz v1, :bn_inject_skip
+
+    if-eqz p2, :bn_inject_skip
+
+    invoke-interface {p2}, Landroid/webkit/WebResourceRequest;->isForMainFrame()Z
+
+    move-result v5
+
+    if-eqz v5, :bn_inject_skip
+
+    invoke-virtual {v1}, Landroid/net/Uri;->toString()Ljava/lang/String;
+
+    move-result-object v5
+
+    invoke-static {v5}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->inject(Ljava/lang/String;)Landroid/webkit/WebResourceResponse;
+
+    move-result-object v6
+
+    if-eqz v6, :bn_inject_skip
+
+    return-object v6
+
+    :bn_inject_skip
     const/4 v2, 0x2
 
     const/4 v3, 0x1
