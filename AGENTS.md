@@ -160,6 +160,23 @@ npm run player           # 构建 dist/site（落地页 + player/）
 - `style.css` 现在会进包（旧脚本漏了它，导致加载动画样式 404）。
 - 包内布局：`assets/webview/{loader.js,workspace.html,style.css,dist/*}`，与 `loader.js` 的相对引用一致。
 
+### 同步 cuel.min.js 到 CUE-Player（云端分发点）
+
+APK 里的 `BnCloudInject` 用**固定 URL** 注入 `https://cue-p.pages.dev/cuel.min.js`，
+所以 `dist/CUELoader.user.min.js` 必须被推送到另一个仓库 `CUE-Player`
+（GitHub → Cloudflare Pages）。两条命令：
+
+```bash
+npm run sync:player          # 构建 + 拷贝到 ../CUE-Player/cuel.min.js + 写 cuel.version.json
+npm run sync:player:commit   # 同上，并在 CUE-Player 里自动 commit（push 仍手动）
+npm run check:player         # 只比对，CUE-Player 落后则退出码 1
+```
+
+- 目标目录：`CUE_PLAYER_DIR` 环境变量 → 缺省 `../CUE-Player`。
+- 清单 `cuel.version.json` 存 `sha256 / bytes / syncedAt / sourceCommit`，
+  CUE-Player 侧的 `scripts/check-cuel.mjs` 用它校验「线上那份是哪次构建」，CI 会拦漂移。
+- `npm run build` 结束会自动比对一次指纹，落后打警告（找不到 CUE-Player 则静默跳过）。
+
 ## 代码风格
 
 - ESM，4 空格缩进，字符串优先双引号。

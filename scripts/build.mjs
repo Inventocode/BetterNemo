@@ -8,6 +8,7 @@
 import * as esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 
 const root = process.cwd();
 const argv = new Set(process.argv.slice(2));
@@ -93,6 +94,29 @@ function syncOutputs() {
     }
 }
 
+/**
+ * CUE-Player 是 cuel.min.js 的分发点（APK 从 pages.dev 固定 URL 注入），
+ * 每次构建顺手比对一次指纹：落后就在构建输出里提醒，避免忘记
+ * `npm run sync:player` 而让线上一直跑旧引擎。
+ * 找不到同级 CUE-Player 时静默跳过（别人的 clone 里不报错）。
+ */
+function warnPlayerDrift() {
+    const playerDir = process.env.CUE_PLAYER_DIR || path.resolve(root, "..", "CUE-Player");
+    const manifest = path.join(playerDir, "cuel.version.json");
+    if (!fs.existsSync(manifest)) return;
+    try {
+        const dist = path.join(root, "dist/CUELoader.user.min.js");
+        const sha = crypto.createHash("sha256").update(fs.readFileSync(dist)).digest("hex");
+        const recorded = JSON.parse(fs.readFileSync(manifest, "utf8")).sha256;
+        if (recorded !== sha) {
+            console.warn(`\n  ! CUE-Player/cuel.min.js 落后于本次构建（${String(recorded).slice(0, 12)}… vs ${sha.slice(0, 12)}…）`);
+            console.warn("    需要发布时执行：npm run sync:player\n");
+        }
+    } catch {
+        /* 清单损坏或不可读都不影响构建 */
+    }
+}
+
 fs.mkdirSync(path.join(root, "dist"), { recursive: true });
 
 if (WATCH) {
@@ -126,4 +150,5 @@ if (WATCH) {
     console.log("build ok:");
     for (const t of targets) console.log(`  ${t.name.padEnd(14)} ${t.options.outfile.padEnd(32)} ${kb(t.options.outfile)}`);
     if (SYNC) syncOutputs();
+    warnPlayerDrift();
 }
