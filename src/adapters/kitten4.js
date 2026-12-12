@@ -3,7 +3,7 @@
 import { KittenAdapter } from "./kitten.js";
 import { exts } from "../core/store.js";
 import { SCRIPT_NAME } from "../core/env.js";
-import { log, getElement, getWorkspace, addStyle } from "../core/utils.js";
+import { log, getElement, getWorkspace } from "../core/utils.js";
 
 export class Kitten4Adapter extends KittenAdapter {
     async reloadToolbox() {
@@ -28,7 +28,7 @@ export class Kitten4Adapter extends KittenAdapter {
         const menu = await getElement("#header-setting-btn > div.CUI-menu-menu");
         const button = document.createElement("div");
         button.className = "CUI-menu-menu-item CUI-menu-bg-hover";
-        button.innerHTML = `<div class="CUI-menu-menu-item-wrap" style="display: flex;">${text}</div>`;
+        button.innerHTML = `<div class="CUI-menu-menu-item-wrap cuel-menu-item-wrap">${text}</div>`;
         menu.appendChild(button);
         return button;
     }

@@ -2,8 +2,8 @@
 
 import { Adapter } from "./base.js";
 import { exts, webpackReq, heart, setWebpackReq, setHeart } from "../core/store.js";
-import { SCRIPT_NAME } from "../core/env.js";
-import { log, error, isRecord, getElement, textToXml, getWorkspace, addStyle } from "../core/utils.js";
+import { log, error, isRecord, getElement, textToXml, getWorkspace } from "../core/utils.js";
+import { ensureStyles } from "../ui/styles.js";
 
 export class KittenAdapter extends Adapter {
     async getWebpackReq() {
@@ -79,15 +79,7 @@ export class KittenAdapter extends Adapter {
     }
 
     applyFix() {
-        addStyle(`
-            .${SCRIPT_NAME}_extLabel text, #workspace > div > svg.blocklyFlyout > g > g.blocklyBlockCanvas > g.blocklyFlyoutButton > text {
-                fill: #8793b3;
-                height: 12px;
-                font-weight: 500;
-                line-height: 12px;
-                white-space: nowrap;
-            }
-        `);
+        ensureStyles("fixes");
     }
 }
 

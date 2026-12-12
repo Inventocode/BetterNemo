@@ -1,6 +1,7 @@
 import { SCRIPT_NAME, env, ENV } from "../core/env.js";
 import { exts, extBlockFunc, kn, heart } from "../core/store.js";
-import { log, error, isPlayer, textToXml, textToHtml, darkenColor, addStyle, getBlockly } from "../core/utils.js";
+import { log, error, isPlayer, textToXml, textToHtml, darkenColor, getBlockly } from "../core/utils.js";
+import { injectStyle, kitten3CategoryStyle } from "../ui/styles.js";
 import { knNewToast } from "../ui/toast.js";
 import { adapter } from "../adapters/index.js";
 import { reloadToolbox } from "./toolbox.js";
@@ -323,8 +324,8 @@ import { reloadToolbox } from "./toolbox.js";
                     <div id="${ext.type}" class="TitleButton_titleWrapper__sCPDn">
                         <div class="TitleButton_title__wIGFc">
                             <span>${ext.title}</span>
-                            <span style="color: rgb(192, 202, 230);">·</span>
-                            <span style="color: rgb(192, 202, 230); margin-top: 0px; font-size: 12px;">${ext.type}</span>
+                            <span class="cuel-ext-title__sep">·</span>
+                            <span class="cuel-ext-title__type">${ext.type}</span>
                         </div>
                     </div>
                 `),
@@ -389,14 +390,8 @@ import { reloadToolbox } from "./toolbox.js";
                     })
                     .map(textToXml),
             ];
-            // 添加K3自定义样式（图标、颜色等）
-            if (env === ENV.KITTEN3)
-                addStyle(`
-                    .blocklyToolboxDiv [role="treeitem"][category-name="${ext?.title}"] .blocklyTreeIcon {
-                    background: url(${ext?.icon?.normal});width:24px;height:24px;background-size:contain;}
-                    .blocklyToolboxDiv [role="treeitem"][category-name="${ext?.title}"][aria-selected="true"] .blocklyTreeIcon {
-                    background: url(${ext?.icon?.selected});width:24px;height:24px;background-size:contain;}
-                `);
+            // 添加K3自定义样式（图标、颜色等）：分类名与图标来自扩展自身，只能运行期拼
+            if (env === ENV.KITTEN3) injectStyle(kitten3CategoryStyle(ext));
             // 保存扩展类型
             exts[ext.type] = ext;
             // 等待 registry 初始化完成

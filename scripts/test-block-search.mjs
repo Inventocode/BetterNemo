@@ -8,7 +8,7 @@ globalThis.location = { host: "kn.codemao.cn", hostname: "kn.codemao.cn", pathna
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.window = globalThis;
 
-const { createEntry, searchEntries, buildVariableEntries } = await import("../src/features/block-search.js");
+const { createEntry, searchEntries, buildVariableEntries } = await import("../src/features/kn/block-search.js");
 
 // 模拟宿主块注册表（变量/函数条目要靠它挑类型）
 window.Blockly = { Blocks: { variables_get: {}, variables_set: {}, change_variable: {}, procedures_2_callnoreturn: {}, procedures_2_callreturn: {} } };

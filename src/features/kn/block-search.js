@@ -2,12 +2,13 @@
 // - 匹配：中文标签、积木类型、拼音全拼（xuanzhuan）、拼音首字母（xz）
 // - 结果里直接展示宿主生成的积木图片（与「积木可见性配置」同一套 block_type_to_image）
 
-import { addStyle, getBlockDefine, getBlockly, log } from "../core/utils.js";
-import { toPinyinVariants, toPinyinInitialVariants } from "../vendor/pinyin.js";
-import { getBlockThumb } from "./block-images.js";
-import { createBlock, getToolboxXmlMap } from "./block-factory.js";
+import { getBlockDefine, getBlockly, log } from "../../core/utils.js";
+import { toPinyinVariants, toPinyinInitialVariants } from "../../vendor/pinyin.js";
+import { SEARCH_CLS } from "../../ui/styles.js";
+import { getBlockThumb } from "../block-images.js";
+import { createBlock, getToolboxXmlMap } from "../block-factory.js";
 
-const CLS = "cuel-bsearch";
+const CLS = SEARCH_CLS;
 const MAX_RESULTS = 40;
 // 变量 / 自定义函数相关积木的候选类型（不同宿主命名不同，取第一个真实存在的）
 const VAR_FIELDS = ["VAR", "valname"];
@@ -16,176 +17,10 @@ const VARIABLE_SET = ["variables_set", "data_setvariableto"];
 const VARIABLE_CHANGE = ["change_variable", "data_changevariableby"];
 const PROCEDURE_CALL = ["procedures_2_callnoreturn", "procedures_2_callreturn", "procedures_callnoreturn", "procedures_callreturn"];
 
-const STYLE = `
-.${CLS} {
-    position: fixed;
-    z-index: 10000;
-    width: 300px;
-    max-width: calc(100vw - 16px);
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    overflow: hidden;
-    background: #ffffff;
-    color: rgba(0, 0, 0, 0.88);
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    border-radius: 12px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08);
-    font-family: inherit;
-    font-size: 14px;
-    line-height: 1.4;
-    text-align: left;
-    direction: ltr;
-    animation: cuel-bsearch-in 120ms ease-out;
-}
-@keyframes cuel-bsearch-in {
-    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
-    to { opacity: 1; transform: none; }
-}
-.${CLS} * {
-    box-sizing: border-box;
-}
-.${CLS}__head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 12px;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-.${CLS}__icon {
-    flex: none;
-    width: 16px;
-    height: 16px;
-    color: rgba(0, 0, 0, 0.45);
-}
-.${CLS}__input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    font: inherit;
-    color: rgba(0, 0, 0, 0.88);
-}
-.${CLS}__input::placeholder {
-    color: rgba(0, 0, 0, 0.4);
-}
-.${CLS}__count {
-    flex: none;
-    font-size: 12px;
-    color: rgba(0, 0, 0, 0.45);
-}
-.${CLS}__list {
-    max-height: 340px;
-    padding: 4px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-}
-.${CLS}__list::-webkit-scrollbar {
-    width: 6px;
-}
-.${CLS}__list::-webkit-scrollbar-thumb {
-    border-radius: 3px;
-    background: rgba(0, 0, 0, 0.16);
-}
-.${CLS}__item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 8px;
-    border-radius: 8px;
-    cursor: pointer;
-}
-.${CLS}__item.is-active {
-    background: rgba(123, 61, 177, 0.1);
-    box-shadow: inset 0 0 0 1px rgba(123, 61, 177, 0.18);
-}
-.${CLS}__thumb {
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 118px;
-    height: 36px;
-}
-.${CLS}__thumb svg,
-.${CLS}__thumb img {
-    display: block;
-    max-width: 118px;
-    max-height: 36px;
-    width: auto;
-    height: auto;
-    -webkit-user-drag: none;
-}
-.${CLS}__thumb svg.${CLS}__thumb--tall,
-.${CLS}__thumb img.${CLS}__thumb--tall {
-    width: 118px;
-    height: 36px;
-    max-width: 118px;
-    max-height: 36px;
-}
-.${CLS}__thumb--empty {
-    width: 36px;
-    height: 10px;
-    border-radius: 5px;
-    background: rgba(0, 0, 0, 0.06);
-}
-.${CLS}__label {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    color: inherit;
-}
-.${CLS}__label b {
-    font-weight: 600;
-    color: #7b3db1;
-}
-.${CLS}__foot {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 12px;
-    border-top: 1px solid rgba(0, 0, 0, 0.06);
-    font-size: 11px;
-    color: rgba(0, 0, 0, 0.45);
-}
-.${CLS}__foot kbd {
-    font: inherit;
-    padding: 0 4px;
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    border-radius: 4px;
-    background: rgba(0, 0, 0, 0.04);
-    color: rgba(0, 0, 0, 0.65);
-}
-.${CLS}__hint {
-    padding: 22px 12px;
-    text-align: center;
-    color: rgba(0, 0, 0, 0.45);
-}
-.${CLS}__hint--inline {
-    padding: 8px 8px 2px;
-    margin-bottom: 2px;
-    text-align: left;
-    font-size: 12px;
-    border-bottom: 1px dashed rgba(0, 0, 0, 0.06);
-}
-`;
-
-let styleInjected = false;
 /** 积木索引：entries 与构建时的积木数量一起缓存，宿主/扩展新增积木后自动重建 */
 const indexCache = { entries: [], typeCount: -1, promise: null };
 /** 当前打开的搜索面板 */
 let active = null;
-
-function ensureStyle() {
-    if (styleInjected) return;
-    addStyle(STYLE);
-    styleInjected = true;
-}
 
 /** 归一化：小写，只保留汉字/字母/数字，便于「全拼 / 缩写 / 类型」统一比较 */
 function normalize(text) {
@@ -495,7 +330,6 @@ export function closeBlockSearch() {
  */
 export async function openBlockSearch(workspace, clientX, clientY) {
     closeBlockSearch();
-    ensureStyle();
 
     const panel = document.createElement("div");
     panel.className = CLS;

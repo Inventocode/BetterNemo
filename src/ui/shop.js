@@ -1,28 +1,24 @@
-import { log, error, htmlEncode, storage, getElement, addStyle } from "../core/utils.js";
-import { knNewToast } from "./toast.js";
+import { log, error, htmlEncode, storage } from "../core/utils.js";
 import { adapter } from "../adapters/index.js";
 import { installExt } from "../features/install.js";
 
     async function extShop() {
         document.body.insertAdjacentHTML(
             "beforeend",
-            `<mdui-dialog fullscreen class="extension-shop" style="z-index: 2398;display: none;">
-    <mdui-circular-progress class="extension-shop-loading"
-      style="position:absolute;top:calc(50% - 20px);left:calc(50% - 20px);z-index: 2399;display:none" max="1"></mdui-circular-progress>
-    <mdui-top-app-bar slot="header" style="padding:15px;position: absolute;left: 80px;" variant="small">
+            `<mdui-dialog fullscreen class="cuel-shop extension-shop">
+    <mdui-circular-progress class="cuel-shop__loading extension-shop-loading" max="1"></mdui-circular-progress>
+    <mdui-top-app-bar slot="header" class="cuel-shop__bar" variant="small">
       <mdui-button-icon icon="extension" type="button" variant="standard"></mdui-button-icon>
       <mdui-top-app-bar-title>扩展商城</mdui-top-app-bar-title>
       <mdui-button-icon icon="close" class="extension-shop-close-btn" type="button" variant="standard"></mdui-button-icon>
     </mdui-top-app-bar>
-    <mdui-navigation-rail value="local" style="position: absolute;top: 0;left: 0;" placement="left" alignment="start">
+    <mdui-navigation-rail class="cuel-shop__rail" value="local" placement="left" alignment="start">
       <mdui-navigation-rail-item icon="cloud_download" value="gitee">Gitee</mdui-navigation-rail-item>
       <mdui-navigation-rail-item icon="shopping_cart" value="knmk">KN插件市场</mdui-navigation-rail-item>
       <mdui-navigation-rail-item icon="insert_drive_file" value="local" active>本地</mdui-navigation-rail-item>
     </mdui-navigation-rail>
-    <div class="extension-shop-cards"
-      style="position:absolute;top:64px;left:100px;overflow-y:auto;max-height:calc(100vh - 120px);width:calc(100vw - 120px);">
-    </div>
-    <mdui-button class="extension-shop-ok-btn" style="position:absolute;bottom:25px;right:25px">下载</mdui-button>
+    <div class="cuel-shop__cards extension-shop-cards"></div>
+    <mdui-button class="cuel-shop__ok extension-shop-ok-btn">下载</mdui-button>
   </mdui-dialog>
 `,
         );
@@ -46,7 +42,8 @@ import { installExt } from "../features/install.js";
         let allCards = [];
         function createCard(cardData, disable = false) {
             const card = document.createElement("mdui-card");
-            card.classList.add("extension-shop-card-" + cardData.id);
+            // 卡片 id 类名必须排在 class 首位：showPageCards 用 [class^="extension-shop-card-"] 选中全部卡片
+            card.classList.add("extension-shop-card-" + cardData.id, "cuel-shop__card");
             card.setAttribute("data-page", cardData.page); // 添加页面标识
             card.setAttribute("clickable", "");
             if (disable) card.setAttribute("disabled", "");
@@ -54,12 +51,9 @@ import { installExt } from "../features/install.js";
                 card.addEventListener("click", function () {
                     this.childNodes[3].click();
                 });
-            card.style.width = "max(24vw, 250px)";
-            card.style.height = "max(24vh, 150px)";
-            card.style.padding = "15px";
-            card.style.margin = "8px";
-            card.innerHTML = `<h3 style="margin:5px 0">${cardData.title}</h3><p style="font-size:1rem">${cardData.content}</p>
-        <mdui-checkbox style="position:absolute;bottom:5px;right:5px" onclick="this.click()" ${disable ? "disabled checked" : ""}
+            // childNodes[3] 依赖下面模板里的换行节点，改动会打断点卡片勾选
+            card.innerHTML = `<h3>${cardData.title}</h3><p>${cardData.content}</p>
+        <mdui-checkbox class="cuel-shop__card-check" onclick="this.click()" ${disable ? "disabled checked" : ""}
         ${cardData.checked ? "checked" : ""}></mdui-checkbox>`;
             return card;
         }
@@ -116,7 +110,7 @@ import { installExt } from "../features/install.js";
                 return match ? match[1] : "";
             }
             function setLoading(type) {
-                document.querySelector(".extension-shop-loading").style.display = type ? "block" : "none";
+                document.querySelector(".extension-shop-loading").classList.toggle("is-loading", !!type);
             }
             function getCard(id) {
                 return document.querySelector(".extension-shop-card-" + id);
@@ -124,13 +118,9 @@ import { installExt } from "../features/install.js";
             function showPageCards(page) {
                 setLoading(pageLoading[page]);
                 const allCards = document.querySelectorAll('[class^="extension-shop-card-"]');
-                allCards.forEach(card => {
-                    card.style.display = "none";
-                });
+                allCards.forEach(card => card.classList.add("is-hidden"));
                 const pageCards = document.querySelectorAll(`[data-page="${page}"]`);
-                pageCards.forEach(card => {
-                    card.style.display = "";
-                });
+                pageCards.forEach(card => card.classList.remove("is-hidden"));
             }
             function reloadLocalExt() {
                 allCards = allCards.filter(card => card.page !== "local");
@@ -213,6 +203,7 @@ import { installExt } from "../features/install.js";
 
                 // 初始化并打开对话框
                 showPageCards("local");
+                dialog.classList.add("is-open");
                 dialog.open = true;
 
                 // 清理函数：关闭对话框并终止所有监听

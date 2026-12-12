@@ -1,10 +1,10 @@
-import { SCRIPT_NAME } from "../core/env.js";
-import { kn, webpackReq } from "../core/store.js";
-import { log, isPlayer, isPC, storage, getElement, getBlockly, getWorkspace, getBlockDefine } from "../core/utils.js";
-import { scanCachedModules, probeFactories } from "../core/probe.js";
-import { knNewToast } from "../ui/toast.js";
-import { processResponseText } from "./workdata.js";
+import { kn, webpackReq } from "../../core/store.js";
+import { log, isPlayer, isPC, storage, getElement, getBlockly, getWorkspace, getBlockDefine } from "../../core/utils.js";
+import { scanCachedModules, probeFactories } from "../../core/probe.js";
+import { knNewToast } from "../../ui/toast.js";
+import { processResponseText } from "../workdata.js";
 import { openBlockSearch } from "./block-search.js";
+import { showKnVersionDialog } from "./version-dialog.js";
 
 // 兜底探测时用于静态过滤工厂源码的标记：只有源码里出现这些标记的模块才会被实例化
 const KN_PROBE_MARKERS = ["getStageTarget", "DialogApi", "addError", "BlockParser", "jsonFetch"];
@@ -177,16 +177,7 @@ function readVersion(exportsValue) {
                     const last = storage.get("knVersion") || "0.0.0";
                     if (version !== last) {
                         storage.set("knVersion", version);
-                        const dialogContainer = await getElement("#DialogContainer");
-                        //prettier-ignore
-                        dialogContainer.insertAdjacentHTML("beforeend", `<div class="${SCRIPT_NAME} KittenNVersion_wrapper__Gd3xK enter-done" style="color:rgba(0,0,0,.85);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica Neue,Arial,Noto Sans,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol,Noto Color Emoji;font-size:14px;pointer-events:auto;box-sizing:border-box;background:#fff;border-radius:24px;bottom:0;display:flex;flex-direction:column;left:0;margin:auto;overflow:hidden;position:fixed;right:0;top:0;z-index:var(--z-index-modal);width:400px;height:200px;"><div style="color:var(--T1);cursor:pointer;display:flex;font-size:24px;position:absolute;right:16px;top:16px;width:24px;" class="KittenNVersion_closeButton__h3KtN"><i style="display:inline-block;line-height:0;text-align:center;text-rendering:optimizeLegibility;text-transform:none;vertical-align:-.125em;"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_close"></use></svg></i></div><div class="KittenNVersion_container__ByGXd"><div class="KittenNVersion_right__Ws8k6"><div class="KittenNVersion_rightContent__npwS4"><div class="KittenNVersion_header__rqn-A">KittenN 新版本提醒</div><div class="KittenNVersion_content__6aVfp"><div class="KittenNVersion_contentItem__xZhow"><i class="IconFont_wrapper__FPeRA KittenNVersion_iconWrapper__Adswj"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_version_point"></use></svg></i><div class="KittenNVersion_textWrapper__9XIWE">当前版本：${version}</div></div><div class="KittenNVersion_contentItem__xZhow"><i class="IconFont_wrapper__FPeRA KittenNVersion_iconWrapper__Adswj"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_version_point"></use></svg></i><div class="KittenNVersion_textWrapper__9XIWE">上次版本：${last}</div></div></div><div class="KittenNVersion_bottom__rL53H"><a target="_blank" rel="noopener noreferrer" class="KittenNVersion_textWrapper__9XIWE" href="https://github.com/BetterNemo-Team/TanyueKn_OfflinePackage_Getter/issues">探月离线包更新<i class="IconFont_wrapper__FPeRA KittenNVersion_chevronRigth__mDmNl"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_version_chevron-right"></use></svg></i></a></div></div></div></div></div><div class="${SCRIPT_NAME} Mask_maskDialogWrapper__xpI4Z"><div class="Mask_maskDialog__YAj4V enter-done"></div></div>`);
-                        const dialog = await getElement(`div.${SCRIPT_NAME}.KittenNVersion_wrapper__Gd3xK`);
-                        const closeButton = dialog.querySelector("div.KittenNVersion_closeButton__h3KtN");
-                        const mask = await getElement(`div.${SCRIPT_NAME}.Mask_maskDialogWrapper__xpI4Z`);
-                        closeButton.addEventListener("click", () => {
-                            dialog.remove();
-                            mask.remove();
-                        });
+                        await showKnVersionDialog(version, last);
                     }
                 }
                 // 版本号：等宿主启动完成后再读，此时能直接在已实例化模块里找到；
