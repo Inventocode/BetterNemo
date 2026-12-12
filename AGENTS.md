@@ -88,11 +88,11 @@ src/                     ② CUELoader 源码
   core/                  env.js / store.js / utils.js
   adapters/              base.js + kitten/kitten4/kn/knPlayer/bn + index.js
   ui/                    theme.js / toast.js / shop.js
-  features/              install/import/workdata/toolbox/knpro/bn/fix/expose/main
+  features/              install/import/workdata/toolbox/knpro/block-search/block-images/block-factory/bn/fix/expose/main
   index.js  meta.txt  vendor/
 scripts/                 构建、校验、打包脚本
 dist/                    构建产物；仅 loader.js / utils.js / CUELoader.user.js 入库，
-                         其余（*.min.js、meta.json、site/）为可再生成中产物（gitignore）
+                         其余（*.min.js、meta.json）为可再生成中产物（gitignore）
 version/assets/webview/  升级包静态资源 + 打包时写入的运行时文件
 classes*_smali/ other/ res/ icon/   逆向资源与存档（gitignore，勿动）
 ```
@@ -104,6 +104,9 @@ classes*_smali/ other/ res/ icon/   逆向资源与存档（gitignore，勿动�
 - `kitten4` 继承 `kitten`，`knPlayer` 继承 `kn`。
 - 共享可变状态在 `src/core/store.js`，用 `setWebpackReq` / `setHeart` 赋值（import 绑定不可变）。
 - 依赖方向 `core ← adapters ← features/ui`；**`adapters → features` 禁止**（`interceptXhr` 用 ctx 注入规避循环）。
+- **宿主 webpack 模块探测一律走 `src/core/probe.js`**：`scanCachedModules` 只读 `req.c`（零副作用，常规路径）；`probeFactories` 先用工厂源码静态过滤、只实例化命中的极少数模块，作为兜底。
+  **禁止 `for (const id of Object.keys(webpackReq.m)) webpackReq(id)` 这类全量遍历**：它会把背包、画板等尚未加载的 React 面板按 id 顺序提前实例化，循环依赖在那一刻被错误截断后，面板作用域里捕获到的组件永久是 `undefined`，宿主渲染即抛 React error #130。
+  兜底探测命中后**不要清理 `webpackReq.c`**：heart / DialogApi 这类宿主单例会因宿主重新执行工厂而变成第二个实例，钩子挂到孤儿对象上。`npm run test:probe` 用循环依赖模型守着这两条底线。
 
 ## 开发流程
 
@@ -133,6 +136,8 @@ npm run check        # build + verify + verify:bn + smoke，提交前必跑
 | `npm run verify` | CUELoader：对比产物与基线的 `window.*` 赋值、函数清单 |
 | `npm run verify:bn` | BN 层：在 mock DOM 中分别加载新旧 bundle，对比全局键、`Object.prototype` 钩子、`BN_CUEL_BRIDGE` 形状、`regBlocks` 真实调用结果 |
 | `npm run smoke` | mock DOM 下加载 CUELoader 产物，验证加载期无异常 |
+| `npm run test:probe` | 用循环依赖模型验证模块探测不执行无关工厂、不污染 `webpackReq.c` |
+| `npm run test:block-search` | 快速添加积木的搜索：中文 / 类型 / 全拼 / 缩写 / 多音字 |
 
 > 两个 verify 的基线固定为 `scripts/lib/baseline.mjs` 中的 `PRE_REFACTOR_REF`（重构前最后一个手写单体提交），因此**可长期复跑**；不会因为后续提交而漂移成「自己比自己」。可用 `--ref=<commit>` / `--baseline=<file>` 覆盖。
 
@@ -141,7 +146,6 @@ npm run check        # build + verify + verify:bn + smoke，提交前必跑
 ```bash
 npm run package          # 构建 → 生成版本号 → 组装 → 打包（交互确认）
 npm run package:ci       # 非交互（--yes）
-npm run player           # 构建 dist/site（落地页 + player/）
 ```
 
 `scripts/package.mjs`（替代已删除的 `version/snapshot.py`）做的事：
