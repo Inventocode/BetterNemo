@@ -1611,7 +1611,7 @@
 .end method
 
 .method public setWebViewClient()V
-    .registers 4
+    .registers 6
 
     .line 236
     sget-object v0, Lcom/codemao/toolssdk/cpp/view/client/ToolsWebChromeClient;->Companion:Lcom/codemao/toolssdk/cpp/view/client/ToolsWebChromeClient$Companion;

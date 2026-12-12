@@ -1391,6 +1391,14 @@
     .line 176
     invoke-super {p0}, Landroid/app/Application;->onCreate()V
 
+    # 打开 WebView 调试开关(Chrome DevTools); 进程级设置, 越早调用越好, 之后创建的 WebView 全部生效
+    const/4 v0, 0x1
+
+    invoke-static {v0}, Landroid/webkit/WebView;->setWebContentsDebuggingEnabled(Z)V
+
+    # X5(TBS) 的 WebView 是另一套开关, 同样打开
+    invoke-static {}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->tbsDebug()V
+
     .line 177
     invoke-direct {p0}, Lcom/codemao/nemo/MainApplication;->initPrivacyTransformComplete()V
 

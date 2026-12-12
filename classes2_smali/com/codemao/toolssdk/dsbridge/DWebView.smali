@@ -1050,7 +1050,8 @@
 .end method
 
 .method public loadUrl(Ljava/lang/String;)V
-    .registers 3
+    .registers 7
+
 
     .line 429
     new-instance v0, Lcom/codemao/toolssdk/dsbridge/DWebView$3;
@@ -1059,6 +1060,53 @@
 
     invoke-direct {p0, v0}, Lcom/codemao/toolssdk/dsbridge/DWebView;->runOnMainThread(Ljava/lang/Runnable;)V
 
+    # 注入挂在这里: shouldInterceptRequest 在命中 WebView 缓存时完全不触发, 不可依赖
+    const-string v0, "codemao.cn/editor"
+
+    invoke-virtual {p1, v0}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+
+    move-result v0
+
+    if-eqz v0, :bn_ld2
+
+    const/4 v0, 0x1
+
+    goto :bn_ld_ok
+
+    :bn_ld2
+    const-string v0, "codemao.com/editor"
+
+    invoke-virtual {p1, v0}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+
+    move-result v0
+
+    :bn_ld_ok
+    if-eqz v0, :bn_ld_end
+
+    new-instance v3, Lcom/codemao/toolssdk/cpp/view/BnInjectTask;
+
+    invoke-direct {v3, p0, p1}, Lcom/codemao/toolssdk/cpp/view/BnInjectTask;-><init>(Landroid/webkit/WebView;Ljava/lang/String;)V
+
+    # 用主线程 Handler 而不是 View.postDelayed: 视图未 attach 时后者的 Runnable 会丢失
+    new-instance v0, Landroid/os/Handler;
+
+    invoke-static {}, Landroid/os/Looper;->getMainLooper()Landroid/os/Looper;
+
+    move-result-object v1
+
+    invoke-direct {v0, v1}, Landroid/os/Handler;-><init>(Landroid/os/Looper;)V
+
+    invoke-virtual {v0, v3}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
+
+    const-wide/16 v1, 0x5dc
+
+    invoke-virtual {v0, v3, v1, v2}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+
+    const-wide/16 v1, 0xdac
+
+    invoke-virtual {v0, v3, v1, v2}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+
+    :bn_ld_end
     return-void
 .end method
 

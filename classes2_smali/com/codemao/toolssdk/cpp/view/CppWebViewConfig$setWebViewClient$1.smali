@@ -293,6 +293,13 @@
     .line 277
     invoke-super {p0, p1, p2}, Landroid/webkit/WebViewClient;->onPageFinished(Landroid/webkit/WebView;Ljava/lang/String;)V
 
+    # 必须在 p1/p2 被下面复用成局部变量之前取出 Context
+    invoke-virtual {p1}, Landroid/webkit/WebView;->getContext()Landroid/content/Context;
+
+    move-result-object v0
+
+    invoke-static {v0, p1, p2}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->onLoaded(Landroid/content/Context;Landroid/webkit/WebView;Ljava/lang/String;)V
+
     .line 278
     sget-object p1, Lcom/codemao/toolssdk/utils/ExtLog;->INSTANCE:Lcom/codemao/toolssdk/utils/ExtLog;
 
@@ -902,21 +909,37 @@
     move-object v1, v0
 
     :goto_9
+    # v0 在本方法后面要作为 null 引用传给 startsWith$default, 不能占用;
+    # v2 直到 :bn_inject_skip 才被初始化, 此处可安全借用.
+    const/4 v2, 0x0
+
     if-eqz v1, :bn_inject_skip
-
-    if-eqz p2, :bn_inject_skip
-
-    invoke-interface {p2}, Landroid/webkit/WebResourceRequest;->isForMainFrame()Z
-
-    move-result v5
-
-    if-eqz v5, :bn_inject_skip
 
     invoke-virtual {v1}, Landroid/net/Uri;->toString()Ljava/lang/String;
 
     move-result-object v5
 
-    invoke-static {v5}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->inject(Ljava/lang/String;)Landroid/webkit/WebResourceResponse;
+    invoke-virtual {p1}, Landroid/webkit/WebView;->getContext()Landroid/content/Context;
+
+    move-result-object v6
+
+    # 主框架一定处理; 非主框架只有 tools-entry 可能是编辑器 iframe(避免对 /editor/static/* 重复抓取)
+    invoke-interface {p2}, Landroid/webkit/WebResourceRequest;->isForMainFrame()Z
+
+    move-result v2
+
+    if-eqz v2, :bn_call
+
+    const-string v2, "tools-entry.codemao.cn"
+
+    invoke-virtual {v5, v2}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+
+    move-result v2
+
+    if-eqz v2, :bn_inject_skip
+
+    :bn_call
+    invoke-static {v6, v5}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->inject(Landroid/content/Context;Ljava/lang/String;)Landroid/webkit/WebResourceResponse;
 
     move-result-object v6
 
@@ -1317,6 +1340,21 @@
 
 .method public shouldInterceptRequest(Landroid/webkit/WebView;Ljava/lang/String;)Landroid/webkit/WebResourceResponse;
     .registers 15
+
+    # Chromium 实际调用的是这个已废弃重载, 注入点放在这里才生效
+    invoke-virtual {p1}, Landroid/webkit/WebView;->getContext()Landroid/content/Context;
+
+    move-result-object v1
+
+    invoke-static {v1, p2}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->inject(Landroid/content/Context;Ljava/lang/String;)Landroid/webkit/WebResourceResponse;
+
+    move-result-object v1
+
+    if-eqz v1, :bn_str_skip
+
+    return-object v1
+
+    :bn_str_skip
 
     .line 350
     invoke-static {p2}, Landroid/net/Uri;->parse(Ljava/lang/String;)Landroid/net/Uri;

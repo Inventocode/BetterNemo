@@ -4,8 +4,9 @@
   "type": "module",
   "version": "0.0.0-dev",
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "build:sync": "node scripts/build.mjs --sync",
+    "build": "node scripts/build.mjs && node scripts/gen-inject-smali.mjs",
+    "gen:inject": "node scripts/gen-inject-smali.mjs",
+    "build:sync": "node scripts/build.mjs --sync && node scripts/gen-inject-smali.mjs",
     "dev": "node scripts/build.mjs --watch --sync",
     "sync": "node scripts/build.mjs --sync",
     "sync:player": "node scripts/build.mjs && node scripts/sync-player.mjs",
