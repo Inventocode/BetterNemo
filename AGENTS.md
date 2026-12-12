@@ -141,6 +141,35 @@ npm run check        # build + verify + verify:bn + smoke，提交前必跑
 
 > 两个 verify 的基线固定为 `scripts/lib/baseline.mjs` 中的 `PRE_REFACTOR_REF`（重构前最后一个手写单体提交），因此**可长期复跑**；不会因为后续提交而漂移成「自己比自己」。可用 `--ref=<commit>` / `--baseline=<file>` 覆盖。
 
+### 真机快速验证（临时 APK）
+
+```bash
+npm run apk             # 构建 → 汇编 dex → 重打包 → 签名 → adb push + 安装 → 启动
+npm run apk:pack        # 只出包（--no-install）
+npm run apk -- --no-dex # 跳过 smali 汇编，只改 webview 资源时用
+```
+
+`scripts/dev-apk.mjs` + `scripts/lib/apk.mjs`（自带的 zip 重打包器）+ `scripts/lib/apk-sign/Signer.java`。
+它把当前源码做成**完整快照**：替换 `classes{,2,3}.dex` 与 `assets/webview/{workspace.html,loader.js,style.css,dist/*}`，
+所以装了临时包就不用再走升级包流程。产物 `build/tmp/devapk/bn-dev.apk`，`workspace.html` 里的版本号是 `dev.<yymmdd.HHmm>`。
+
+依赖（都在 gitignore 覆盖的目录里，换机器要自己补齐）：
+
+| 文件 | 作用 |
+| --- | --- |
+| `build/tmp/dev_base.apk` | 原版 `base.apk`（`--base=` / `BN_BASE_APK` 可覆盖） |
+| `build/lib/smali.jar` | smali 汇编器（`SMALI_JAR` 可覆盖） |
+| `build/tmp/sign/apksig.jar` | 签名库（`APKSIG_JAR`；本机没有 Android SDK，故不依赖 `apksigner`） |
+| `build/tmp/sign/testkey.{x509.pem,pk8}` | AOSP testkey —— 设备上装的就是这个签名，才能 `-r` 覆盖安装不丢数据 |
+
+实现要点（改之前先读）：
+
+- **不重压整个包**：未替换条目按原字节搬运，保留原压缩方式与 CRC，218MB 的包只花几秒；只有替换的 8 个条目重新 deflate。
+- **stored 条目必须 4 字节对齐**：dex 尺寸变化会让后面所有 stored 条目错位，`resources.arsc` 一错位就 `INSTALL_PARSE_FAILED`。每个 stored 条目都重算补白（额外字段 `0xd935`），脚本末尾会自检一遍。
+- **签名必须丢旧 v1 文件**：`META-INF/*.SF|RSA|DSA|EC|MANIFEST.MF` 留在包里会让 `pm install` 报签名冲突。
+- **dex 按目录内容哈希缓存**（`build/tmp/devapk/dex-cache/`）：smali 没改就复用，改过才重新汇编（约 20s/个）；`gen-inject-smali` 改了 `BnCuelJs.smali` 自然会让 `classes2` 的缓存失效。
+- **启动走 `cmd package resolve-activity`**：`CreateBcmNemoActivity` 未导出，`am start` 拉不起来；解析不到才退回 `monkey`。
+
 ## 打包流程
 
 ```bash

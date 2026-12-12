@@ -8,6 +8,8 @@
     "gen:inject": "node scripts/gen-inject-smali.mjs",
     "build:sync": "node scripts/build.mjs --sync && node scripts/gen-inject-smali.mjs",
     "dev": "node scripts/build.mjs --watch --sync",
+    "apk": "node scripts/dev-apk.mjs",
+    "apk:pack": "node scripts/dev-apk.mjs --no-install",
     "sync": "node scripts/build.mjs --sync",
     "sync:player": "node scripts/build.mjs && node scripts/sync-player.mjs",
     "check:player": "node scripts/sync-player.mjs --check",

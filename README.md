@@ -34,7 +34,13 @@ BetterNemo团队 2026/11/28
 npm install
 npm run dev      # 监听 src/ 与 bn/，构建后自动同步 loader.js
 npm run check    # 构建 + 等价校验 + 冒烟（提交前必跑）
+npm run apk      # 打临时 APK：构建 → 汇编 dex → 重打包签名 → adb 安装并启动
 ```
+
+`npm run apk` 需要 `build/tmp/dev_base.apk`（原版 base.apk）、`build/lib/smali.jar`、
+`build/tmp/sign/{apksig.jar,testkey.x509.pem,testkey.pk8}` 与已连接的设备；
+临时包用 AOSP testkey 签名，与设备上已装版本一致，`-r` 覆盖安装不丢数据。
+只出包不安装用 `npm run apk:pack`。
 
 ## 打包
 
