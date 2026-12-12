@@ -53,6 +53,7 @@
     }
     if (location.host.split(".")[0] === ENV.KN && location.pathname.startsWith("/player")) return ENV.KN_PLAYER;
     if (location.hostname === "cue-p.pages.dev") return ENV.KN_PLAYER;
+    if (["neko.codemao.cn", "kn.nct-test.com"].includes(location.hostname) || location.hostname.endsWith("kn.codemao.cn")) return ENV.KN;
     return location.host.split(".")[0];
   })();
   function isEnv(...names) {
@@ -429,7 +430,75 @@
   };
   var kitten4 = new Kitten4Adapter();
 
+  // src/core/probe.js
+  function getCache(req) {
+    try {
+      return req && typeof req.c === "object" && req.c ? req.c : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function scanCachedModules(req, visit) {
+    const cache = getCache(req);
+    if (!cache || typeof visit !== "function") return void 0;
+    for (const id of Object.keys(cache)) {
+      const exportsValue = cache[id] ? cache[id].exports : void 0;
+      if (exportsValue === void 0 || exportsValue === null) continue;
+      let result;
+      try {
+        result = visit(exportsValue, id);
+      } catch (e) {
+      }
+      if (result) return result;
+    }
+    return void 0;
+  }
+  function probeFactories(req, { sourceMatch, visit } = {}) {
+    let factories;
+    try {
+      factories = req && req.m;
+    } catch (e) {
+      factories = null;
+    }
+    if (!factories || typeof visit !== "function") return void 0;
+    const cache = getCache(req);
+    let probed = 0;
+    try {
+      for (const id of Object.keys(factories)) {
+        if (cache && cache[id]) continue;
+        const factory = factories[id];
+        let source;
+        try {
+          source = typeof factory === "function" ? factory.toString() : "";
+        } catch (e) {
+          source = "";
+        }
+        if (sourceMatch && !sourceMatch(source, id)) continue;
+        probed++;
+        let exportsValue;
+        try {
+          exportsValue = req(id);
+        } catch (e) {
+          continue;
+        }
+        let result;
+        try {
+          result = visit(exportsValue, id);
+        } catch (e) {
+        }
+        if (result) return result;
+      }
+    } finally {
+      if (probed) log(`兜底探测了 ${probed} 个模块工厂`);
+    }
+    return void 0;
+  }
+
   // src/adapters/kn.js
+  var HEART_PROBE_DELAY = 600;
+  var HEART_PROBE_INTERVAL = 500;
+  var firstHeartMiss = 0;
+  var lastHeartProbe = 0;
   var KnAdapter = class extends Adapter {
     async getWebpackReq() {
       if (window.__req && typeof window.__req.c === "object") {
@@ -448,23 +517,35 @@
       return true;
     }
     async getHeart() {
-      for (const id of Object.keys(webpackReq.m)) {
-        try {
-          const cacheEntry = webpackReq(id);
-          for (const key of ["cG"]) {
-            try {
-              if (cacheEntry[key].instance.heart.core) {
-                log("heart module id", id);
-                setHeart(cacheEntry[key].instance.heart.core);
-                return true;
-              }
-            } catch (e) {
-            }
+      const pickHeart = (exportsValue) => {
+        const isModuleExports2 = (value) => value !== null && (typeof value === "object" || typeof value === "function");
+        if (!isModuleExports2(exportsValue)) return void 0;
+        const candidates = [exportsValue.cG, exportsValue.heart, exportsValue, exportsValue.default];
+        for (const candidate of candidates) {
+          try {
+            const core2 = candidate?.instance?.heart?.core || candidate?.heart?.core;
+            if (core2) return core2;
+          } catch (e) {
           }
-        } catch (e) {
+        }
+        return void 0;
+      };
+      let core = scanCachedModules(webpackReq, pickHeart);
+      if (!core) {
+        const now = Date.now();
+        if (!firstHeartMiss) firstHeartMiss = now;
+        if (now - firstHeartMiss >= HEART_PROBE_DELAY && now - lastHeartProbe >= HEART_PROBE_INTERVAL) {
+          lastHeartProbe = now;
+          core = probeFactories(webpackReq, {
+            sourceMatch: (source) => source.includes("heart.core") || source.includes("heart:"),
+            visit: pickHeart
+          });
         }
       }
-      return false;
+      if (!core) return false;
+      log("heart 已获取");
+      setHeart(core);
+      return true;
     }
     async reloadToolbox() {
       const workspace = await getWorkspace();
@@ -1413,85 +1494,2033 @@ exports.extension = {
     });
   }
 
-  // src/features/knpro.js
-  async function knPro() {
-    for (const id of Object.keys(webpackReq.m)) {
+  // src/vendor/pinyin-dict.js
+  var UNIHANS = [
+    "阿",
+    "哎",
+    "安",
+    "肮",
+    "凹",
+    "八",
+    "挀",
+    "扳",
+    "邦",
+    "勹",
+    "陂",
+    "奔",
+    "伻",
+    "屄",
+    "边",
+    "灬",
+    "憋",
+    "汃",
+    "冫",
+    "癶",
+    "峬",
+    "嚓",
+    "偲",
+    "参",
+    "仓",
+    "撡",
+    "冊",
+    "嵾",
+    "曽",
+    "叉",
+    "芆",
+    "辿",
+    "伥",
+    "抄",
+    "车",
+    "抻",
+    "阷",
+    "吃",
+    "充",
+    "抽",
+    "出",
+    "欻",
+    "揣",
+    "巛",
+    "刅",
+    "吹",
+    "旾",
+    "逴",
+    "呲",
+    "匆",
+    "凑",
+    "粗",
+    "汆",
+    "崔",
+    "邨",
+    "搓",
+    "咑",
+    "呆",
+    "丹",
+    "当",
+    "刀",
+    "嘚",
+    "扥",
+    "灯",
+    "氐",
+    "甸",
+    "刁",
+    "爹",
+    "丁",
+    "丟",
+    "东",
+    "吺",
+    "厾",
+    "耑",
+    "垖",
+    "吨",
+    "多",
+    "妸",
+    "诶",
+    "奀",
+    "鞥",
+    "儿",
+    "发",
+    "帆",
+    "匚",
+    "飞",
+    "分",
+    "丰",
+    "覅",
+    "仏",
+    "紑",
+    "夫",
+    "旮",
+    "侅",
+    "甘",
+    "冈",
+    "皋",
+    "戈",
+    "给",
+    "根",
+    "刯",
+    "工",
+    "勾",
+    "估",
+    "瓜",
+    "乖",
+    "关",
+    "光",
+    "归",
+    "丨",
+    "呙",
+    "哈",
+    "咍",
+    "佄",
+    "夯",
+    "茠",
+    "诃",
+    "黒",
+    "拫",
+    "亨",
+    "噷",
+    "叿",
+    "齁",
+    "乎",
+    "花",
+    "怀",
+    "欢",
+    "巟",
+    "灰",
+    "昏",
+    "吙",
+    "丌",
+    "加",
+    "戋",
+    "江",
+    "艽",
+    "阶",
+    "巾",
+    "坕",
+    "冂",
+    "丩",
+    "凥",
+    "姢",
+    "噘",
+    "军",
+    "咔",
+    "开",
+    "刊",
+    "忼",
+    "尻",
+    "匼",
+    "肎",
+    "劥",
+    "空",
+    "抠",
+    "扝",
+    "夸",
+    "蒯",
+    "宽",
+    "匡",
+    "亏",
+    "坤",
+    "扩",
+    "垃",
+    "来",
+    "兰",
+    "啷",
+    "捞",
+    "肋",
+    "勒",
+    "崚",
+    "哩",
+    "俩",
+    "奁",
+    "良",
+    "撩",
+    "毟",
+    "拎",
+    "伶",
+    "溜",
+    "囖",
+    "龙",
+    "瞜",
+    "噜",
+    "驴",
+    "娈",
+    "掠",
+    "抡",
+    "罗",
+    "呣",
+    "妈",
+    "埋",
+    "嫚",
+    "牤",
+    "猫",
+    "么",
+    "呅",
+    "门",
+    "甿",
+    "咪",
+    "宀",
+    "喵",
+    "乜",
+    "民",
+    "名",
+    "谬",
+    "摸",
+    "哞",
+    "毪",
+    "嗯",
+    "拏",
+    "腉",
+    "囡",
+    "囔",
+    "孬",
+    "疒",
+    "娞",
+    "恁",
+    "能",
+    "妮",
+    "拈",
+    "娘",
+    "鸟",
+    "捏",
+    "囜",
+    "宁",
+    "妞",
+    "农",
+    "羺",
+    "奴",
+    "女",
+    "奻",
+    "疟",
+    "黁",
+    "挪",
+    "喔",
+    "讴",
+    "妑",
+    "拍",
+    "眅",
+    "乓",
+    "抛",
+    "呸",
+    "喷",
+    "匉",
+    "丕",
+    "囨",
+    "剽",
+    "氕",
+    "姘",
+    "乒",
+    "钋",
+    "剖",
+    "仆",
+    "七",
+    "掐",
+    "千",
+    "呛",
+    "悄",
+    "癿",
+    "亲",
+    "靑",
+    "卭",
+    "丘",
+    "区",
+    "峑",
+    "缺",
+    "夋",
+    "呥",
+    "穣",
+    "娆",
+    "惹",
+    "人",
+    "扔",
+    "日",
+    "茸",
+    "厹",
+    "邚",
+    "挼",
+    "堧",
+    "婑",
+    "瞤",
+    "捼",
+    "仨",
+    "毢",
+    "三",
+    "桒",
+    "掻",
+    "閪",
+    "森",
+    "僧",
+    "杀",
+    "筛",
+    "山",
+    "伤",
+    "弰",
+    "奢",
+    "申",
+    "升",
+    "尸",
+    "収",
+    "书",
+    "刷",
+    "衰",
+    "闩",
+    "双",
+    "脽",
+    "吮",
+    "说",
+    "厶",
+    "忪",
+    "捜",
+    "苏",
+    "狻",
+    "夊",
+    "孙",
+    "唆",
+    "他",
+    "囼",
+    "坍",
+    "汤",
+    "夲",
+    "忑",
+    "熥",
+    "剔",
+    "天",
+    "旫",
+    "帖",
+    "厅",
+    "囲",
+    "偷",
+    "凸",
+    "湍",
+    "推",
+    "吞",
+    "乇",
+    "穵",
+    "歪",
+    "弯",
+    "尣",
+    "危",
+    "昷",
+    "翁",
+    "挝",
+    "乌",
+    "夕",
+    "虲",
+    "仙",
+    "乡",
+    "灱",
+    "些",
+    "心",
+    "星",
+    "凶",
+    "休",
+    "吁",
+    "吅",
+    "削",
+    "坃",
+    "丫",
+    "恹",
+    "央",
+    "幺",
+    "倻",
+    "一",
+    "囙",
+    "应",
+    "哟",
+    "佣",
+    "优",
+    "扜",
+    "囦",
+    "曰",
+    "晕",
+    "帀",
+    "災",
+    "兂",
+    "匨",
+    "傮",
+    "则",
+    "贼",
+    "怎",
+    "増",
+    "扎",
+    "捚",
+    "沾",
+    "张",
+    "佋",
+    "蜇",
+    "贞",
+    "争",
+    "之",
+    "中",
+    "州",
+    "朱",
+    "抓",
+    "拽",
+    "专",
+    "妆",
+    "隹",
+    "宒",
+    "卓",
+    "乲",
+    "宗",
+    "邹",
+    "租",
+    "钻",
+    "厜",
+    "尊",
+    "昨",
+    "兙"
+  ];
+  var PINYINS = [
+    "A",
+    "AI",
+    "AN",
+    "ANG",
+    "AO",
+    "BA",
+    "BAI",
+    "BAN",
+    "BANG",
+    "BAO",
+    "BEI",
+    "BEN",
+    "BENG",
+    "BI",
+    "BIAN",
+    "BIAO",
+    "BIE",
+    "BIN",
+    "BING",
+    "BO",
+    "BU",
+    "CA",
+    "CAI",
+    "CAN",
+    "CANG",
+    "CAO",
+    "CE",
+    "CEN",
+    "CENG",
+    "CHA",
+    "CHAI",
+    "CHAN",
+    "CHANG",
+    "CHAO",
+    "CHE",
+    "CHEN",
+    "CHENG",
+    "CHI",
+    "CHONG",
+    "CHOU",
+    "CHU",
+    "CHUA",
+    "CHUAI",
+    "CHUAN",
+    "CHUANG",
+    "CHUI",
+    "CHUN",
+    "CHUO",
+    "CI",
+    "CONG",
+    "COU",
+    "CU",
+    "CUAN",
+    "CUI",
+    "CUN",
+    "CUO",
+    "DA",
+    "DAI",
+    "DAN",
+    "DANG",
+    "DAO",
+    "DE",
+    "DEN",
+    "DENG",
+    "DI",
+    "DIAN",
+    "DIAO",
+    "DIE",
+    "DING",
+    "DIU",
+    "DONG",
+    "DOU",
+    "DU",
+    "DUAN",
+    "DUI",
+    "DUN",
+    "DUO",
+    "E",
+    "EI",
+    "EN",
+    "ENG",
+    "ER",
+    "FA",
+    "FAN",
+    "FANG",
+    "FEI",
+    "FEN",
+    "FENG",
+    "FIAO",
+    "FO",
+    "FOU",
+    "FU",
+    "GA",
+    "GAI",
+    "GAN",
+    "GANG",
+    "GAO",
+    "GE",
+    "GEI",
+    "GEN",
+    "GENG",
+    "GONG",
+    "GOU",
+    "GU",
+    "GUA",
+    "GUAI",
+    "GUAN",
+    "GUANG",
+    "GUI",
+    "GUN",
+    "GUO",
+    "HA",
+    "HAI",
+    "HAN",
+    "HANG",
+    "HAO",
+    "HE",
+    "HEI",
+    "HEN",
+    "HENG",
+    "HM",
+    "HONG",
+    "HOU",
+    "HU",
+    "HUA",
+    "HUAI",
+    "HUAN",
+    "HUANG",
+    "HUI",
+    "HUN",
+    "HUO",
+    "JI",
+    "JIA",
+    "JIAN",
+    "JIANG",
+    "JIAO",
+    "JIE",
+    "JIN",
+    "JING",
+    "JIONG",
+    "JIU",
+    "JU",
+    "JUAN",
+    "JUE",
+    "JUN",
+    "KA",
+    "KAI",
+    "KAN",
+    "KANG",
+    "KAO",
+    "KE",
+    "KEN",
+    "KENG",
+    "KONG",
+    "KOU",
+    "KU",
+    "KUA",
+    "KUAI",
+    "KUAN",
+    "KUANG",
+    "KUI",
+    "KUN",
+    "KUO",
+    "LA",
+    "LAI",
+    "LAN",
+    "LANG",
+    "LAO",
+    "LE",
+    "LEI",
+    "LENG",
+    "LI",
+    "LIA",
+    "LIAN",
+    "LIANG",
+    "LIAO",
+    "LIE",
+    "LIN",
+    "LING",
+    "LIU",
+    "LO",
+    "LONG",
+    "LOU",
+    "LU",
+    "LV",
+    "LUAN",
+    "LVE",
+    "LUN",
+    "LUO",
+    "M",
+    "MA",
+    "MAI",
+    "MAN",
+    "MANG",
+    "MAO",
+    "ME",
+    "MEI",
+    "MEN",
+    "MENG",
+    "MI",
+    "MIAN",
+    "MIAO",
+    "MIE",
+    "MIN",
+    "MING",
+    "MIU",
+    "MO",
+    "MOU",
+    "MU",
+    "N",
+    "NA",
+    "NAI",
+    "NAN",
+    "NANG",
+    "NAO",
+    "NE",
+    "NEI",
+    "NEN",
+    "NENG",
+    "NI",
+    "NIAN",
+    "NIANG",
+    "NIAO",
+    "NIE",
+    "NIN",
+    "NING",
+    "NIU",
+    "NONG",
+    "NOU",
+    "NU",
+    "NV",
+    "NUAN",
+    "NVE",
+    "NUN",
+    "NUO",
+    "O",
+    "OU",
+    "PA",
+    "PAI",
+    "PAN",
+    "PANG",
+    "PAO",
+    "PEI",
+    "PEN",
+    "PENG",
+    "PI",
+    "PIAN",
+    "PIAO",
+    "PIE",
+    "PIN",
+    "PING",
+    "PO",
+    "POU",
+    "PU",
+    "QI",
+    "QIA",
+    "QIAN",
+    "QIANG",
+    "QIAO",
+    "QIE",
+    "QIN",
+    "QING",
+    "QIONG",
+    "QIU",
+    "QU",
+    "QUAN",
+    "QUE",
+    "QUN",
+    "RAN",
+    "RANG",
+    "RAO",
+    "RE",
+    "REN",
+    "RENG",
+    "RI",
+    "RONG",
+    "ROU",
+    "RU",
+    "RUA",
+    "RUAN",
+    "RUI",
+    "RUN",
+    "RUO",
+    "SA",
+    "SAI",
+    "SAN",
+    "SANG",
+    "SAO",
+    "SE",
+    "SEN",
+    "SENG",
+    "SHA",
+    "SHAI",
+    "SHAN",
+    "SHANG",
+    "SHAO",
+    "SHE",
+    "SHEN",
+    "SHENG",
+    "SHI",
+    "SHOU",
+    "SHU",
+    "SHUA",
+    "SHUAI",
+    "SHUAN",
+    "SHUANG",
+    "SHUI",
+    "SHUN",
+    "SHUO",
+    "SI",
+    "SONG",
+    "SOU",
+    "SU",
+    "SUAN",
+    "SUI",
+    "SUN",
+    "SUO",
+    "TA",
+    "TAI",
+    "TAN",
+    "TANG",
+    "TAO",
+    "TE",
+    "TENG",
+    "TI",
+    "TIAN",
+    "TIAO",
+    "TIE",
+    "TING",
+    "TONG",
+    "TOU",
+    "TU",
+    "TUAN",
+    "TUI",
+    "TUN",
+    "TUO",
+    "WA",
+    "WAI",
+    "WAN",
+    "WANG",
+    "WEI",
+    "WEN",
+    "WENG",
+    "WO",
+    "WU",
+    "XI",
+    "XIA",
+    "XIAN",
+    "XIANG",
+    "XIAO",
+    "XIE",
+    "XIN",
+    "XING",
+    "XIONG",
+    "XIU",
+    "XU",
+    "XUAN",
+    "XUE",
+    "XUN",
+    "YA",
+    "YAN",
+    "YANG",
+    "YAO",
+    "YE",
+    "YI",
+    "YIN",
+    "YING",
+    "YO",
+    "YONG",
+    "YOU",
+    "YU",
+    "YUAN",
+    "YUE",
+    "YUN",
+    "ZA",
+    "ZAI",
+    "ZAN",
+    "ZANG",
+    "ZAO",
+    "ZE",
+    "ZEI",
+    "ZEN",
+    "ZENG",
+    "ZHA",
+    "ZHAI",
+    "ZHAN",
+    "ZHANG",
+    "ZHAO",
+    "ZHE",
+    "ZHEN",
+    "ZHENG",
+    "ZHI",
+    "ZHONG",
+    "ZHOU",
+    "ZHU",
+    "ZHUA",
+    "ZHUAI",
+    "ZHUAN",
+    "ZHUANG",
+    "ZHUI",
+    "ZHUN",
+    "ZHUO",
+    "ZI",
+    "ZONG",
+    "ZOU",
+    "ZU",
+    "ZUAN",
+    "ZUI",
+    "ZUN",
+    "ZUO",
+    ""
+  ];
+  var EXCEPTIONS = {
+    "曾": "ZENG",
+    // CENG 曾
+    "沈": "SHEN",
+    // CHEN 沈
+    "嗲": "DIA",
+    // DIE 嗲
+    "碡": "ZHOU",
+    // DU 碡
+    "聒": "GUO",
+    // GUA 聒
+    "炔": "QUE",
+    // GUI 炔
+    "蚵": "KE",
+    // HE 蚵
+    "砉": "HUA",
+    // HUO 砉
+    "嬤": "MO",
+    // MA 嬤
+    "嬷": "MO",
+    // MA 嬷
+    "蹒": "PAN",
+    // MAN 蹒
+    "蹊": "XI",
+    // QI 蹊
+    "丬": "PAN",
+    // QIANG 丬
+    "霰": "XIAN",
+    // SAN 霰
+    "莘": "XIN",
+    // SHEN 莘
+    "豉": "CHI",
+    // SHI 豉
+    "饧": "XING",
+    // TANG 饧
+    "筠": "JUN",
+    // YUN 筠
+    "长": "CHANG",
+    // ZHANG 长
+    "帧": "ZHEN",
+    // ZHENG 帧
+    "峙": "SHI",
+    // ZHI 峙
+    "郍": "NA",
+    "芎": "XIONG",
+    "谁": "SHUI"
+  };
+
+  // src/vendor/pinyin.js
+  var FIRST_UNIHAN = "阿";
+  var LAST_UNIHAN = "鿿";
+  var collator;
+  var supported = null;
+  function isPinyinSupported() {
+    if (supported !== null) return supported;
+    supported = false;
+    try {
+      if (typeof Intl === "object" && Intl.Collator) {
+        const probe = new Intl.Collator(["zh-Hans-CN", "zh-CN"]);
+        if (Intl.Collator.supportedLocalesOf(["zh-CN"]).length === 1) {
+          collator = probe;
+          supported = true;
+        }
+      }
+    } catch (e) {
+      supported = false;
+    }
+    return supported;
+  }
+  function charToPinyin(ch) {
+    if (ch.charCodeAt(0) < 256) return ch;
+    if (!isPinyinSupported()) return ch;
+    if (Object.prototype.hasOwnProperty.call(EXCEPTIONS, ch)) return EXCEPTIONS[ch];
+    let offset = -1;
+    let cmp = collator.compare(ch, FIRST_UNIHAN);
+    if (cmp < 0) return ch;
+    if (cmp === 0) offset = 0;
+    if (offset < 0) {
+      cmp = collator.compare(ch, LAST_UNIHAN);
+      if (cmp > 0) return ch;
+      if (cmp === 0) offset = UNIHANS.length - 1;
+    }
+    if (offset < 0) {
+      let begin = 0;
+      let end = UNIHANS.length - 1;
+      while (begin <= end) {
+        offset = ~~((begin + end) / 2);
+        cmp = collator.compare(ch, UNIHANS[offset]);
+        if (cmp === 0) break;
+        if (cmp > 0) begin = offset + 1;
+        else end = offset - 1;
+      }
+      if (cmp < 0) offset--;
+    }
+    return PINYINS[offset] || ch;
+  }
+  var POLYPHONES = {
+    弹: ["TAN"],
+    // 反弹
+    重: ["CHONG"],
+    // 重复执行
+    调: ["TIAO"],
+    // 调整
+    传: ["ZHUAN"],
+    // 传递
+    长: ["ZHANG"],
+    // 增长
+    乐: ["YUE"],
+    // 音乐
+    觉: ["JIAO"],
+    // 睡觉
+    角: ["JUE"],
+    // 角度
+    削: ["XUE"],
+    // 削减
+    还: ["HUAN"],
+    // 还原
+    行: ["HANG"],
+    // 行列
+    地: ["DE"],
+    // 慢慢地
+    得: ["DEI"],
+    // 得
+    着: ["ZHAO"],
+    // 着火
+    会: ["KUAI"],
+    // 会计
+    便: ["PIAN"],
+    // 便宜
+    藏: ["ZANG"],
+    // 宝藏
+    系: ["JI"],
+    // 系鞋带
+    落: ["LA"],
+    // 落下
+    了: ["LIAO"],
+    // 了解
+    的: ["DI"],
+    // 目的
+    处: ["CHU"],
+    // 处理
+    相: ["XIANG"],
+    // 相同
+    种: ["ZHONG"],
+    // 种类
+    空: ["KONG"],
+    // 空白
+    应: ["YING"],
+    // 应该
+    少: ["SHAO"],
+    // 多少
+    发: ["FA"]
+    // 发送
+  };
+  function readingsOf(ch) {
+    const base = charToPinyin(ch);
+    const extra = POLYPHONES[ch];
+    if (!extra) return [base];
+    const out = [base];
+    for (const reading of extra) if (!out.includes(reading)) out.push(reading);
+    return out;
+  }
+  var PUNCT = /[^0-9a-z\u4e00-\u9fff]/;
+  function toPinyinVariants(text, limit = 6) {
+    return buildVariants(text, limit, (reading) => reading);
+  }
+  function toPinyinInitialVariants(text, limit = 6) {
+    return buildVariants(text, limit, (reading) => reading.slice(0, 1));
+  }
+  function buildVariants(text, limit, pick) {
+    let variants = [""];
+    for (const ch of Array.from(String(text || ""))) {
+      if (PUNCT.test(ch)) continue;
+      const readings = readingsOf(ch).map(pick);
+      if (readings.length === 1) {
+        for (let i2 = 0; i2 < variants.length; i2++) variants[i2] += readings[0];
+        continue;
+      }
+      const next = [];
+      for (const variant of variants) {
+        for (const reading of readings) {
+          if (next.length >= limit) break;
+          next.push(variant + reading);
+        }
+      }
+      variants = next;
+    }
+    return Array.from(new Set(variants.map((v) => v.toLowerCase())));
+  }
+
+  // src/features/block-factory.js
+  var xmlMap;
+  var resolved = false;
+  function getToolboxXmlMap() {
+    if (resolved) return xmlMap;
+    resolved = true;
+    const candidates = [window.Blink && window.Blink.blocks_xml, window.Blockly && window.Blockly.blocks_xml];
+    for (const candidate of candidates) {
       try {
-        const cacheEntry = webpackReq(id);
-        if (cacheEntry.getStageTarget) {
-          kn.stageUtils = {};
-          Object.assign(kn.stageUtils, cacheEntry);
+        if (candidate && typeof candidate === "object" && Object.keys(candidate).length) {
+          xmlMap = candidate;
+          log("积木 XML 来源：blocks_xml，共", Object.keys(candidate).length, "个");
+          return xmlMap;
         }
       } catch (e) {
       }
-      if (isPlayer()) {
-      } else {
-        let hijackFunc = function(fn, callback) {
-          return function(...args) {
-            const context = this;
-            const getResult = () => fn.apply(context, args);
-            return callback.call(context, args, getResult);
-          };
-        };
+    }
+    const pick = (exportsValue) => exportsValue && typeof exportsValue.get_all_blocks_xml === "function" ? exportsValue : void 0;
+    const mod = webpackReq ? scanCachedModules(webpackReq, pick) : void 0;
+    if (!mod) {
+      log("没找到宿主的积木 XML（blocks_xml / get_all_blocks_xml），建块将退回无输入槽的 new_block");
+      return null;
+    }
+    try {
+      xmlMap = mod.get_all_blocks_xml() || null;
+    } catch (e) {
+      error("读取宿主工具箱 XML 失败", e);
+      xmlMap = null;
+    }
+    return xmlMap;
+  }
+  function xmlForBlock(type) {
+    const map = getToolboxXmlMap();
+    const xml = map && map[type];
+    return typeof xml === "string" && xml ? xml : null;
+  }
+  function applyFields(block, fields) {
+    if (!fields) return;
+    const rows = [];
+    (block.inputList || []).forEach((input) => (input.fieldRow || []).forEach((field) => rows.push(field)));
+    for (const name of Object.keys(fields)) {
+      const value = fields[name];
+      if (value === void 0 || value === null) continue;
+      const field = rows.find((item) => item && item.name === name) || block.get_field && block.get_field(name);
+      if (!field) continue;
+      try {
+        if (typeof field.set_value === "function") field.set_value(value);
+        else if (typeof field.setValue === "function") field.setValue(value);
+      } catch (e) {
+        log("设置积木字段失败", name, value, e);
+      }
+    }
+  }
+  function createBlock(workspace, type, fields) {
+    const Blockly2 = window.Blockly;
+    const xmlApi = Blockly2 && Blockly2.xml;
+    let block = null;
+    const xml = xmlForBlock(type);
+    if (xml && xmlApi) {
+      const textToDom = xmlApi.text_to_dom || xmlApi.textToDom;
+      const domToBlock = xmlApi.dom_to_block || xmlApi.domToBlock;
+      if (typeof textToDom === "function" && typeof domToBlock === "function") {
         try {
-          const cacheEntry = webpackReq(id);
-          if (cacheEntry.DialogApi) {
-            Object.assign(kn, cacheEntry);
-          }
+          const node = textToDom.call(Blockly2, xml);
+          block = domToBlock.call(Blockly2, node, workspace);
         } catch (e) {
-        }
-        try {
-          const cacheEntry = webpackReq(id);
-          for (const key of ["x"]) {
-            try {
-              if (cacheEntry[key].instance.addError) {
-                kn.ErrorCollector = cacheEntry[key].instance;
-              }
-            } catch (e) {
-            }
-          }
-        } catch (e) {
-        }
-        try {
-          const cacheEntry = webpackReq(id);
-          if (cacheEntry.BlockParser) {
-            log("?????", id, webpackReq(id));
-            const BlockParser = cacheEntry.BlockParser;
-            cacheEntry.BlockParser = function() {
-              const blockParser = BlockParser.apply(arguments);
-              log("BlockParser", blockParser);
-              return blockParser;
-            };
-            log("ok");
-            Object.assign(kn, cacheEntry);
-          }
-        } catch (e) {
-          log(e);
-        }
-        if (!isPC()) {
-          try {
-            const cacheEntry = webpackReq(id);
-            if (cacheEntry.$.sdk) {
-              const sdk = cacheEntry.$.sdk;
-              log("sdk", sdk, id);
-              sdk.network.jsonFetch = hijackFunc(sdk.network.jsonFetch, (args, getr) => {
-                const r = getr();
-                const options = args[0];
-                if (options && typeof options.url === "string" && options.url.endsWith(".bcmkn"))
-                  return new Promise((resolve, reject) => {
-                    r.then((data) => {
-                      log("jsonFetch", options, data);
-                      if (data.body.status === 200) processResponseText(data.body.body);
-                      resolve(data);
-                    }).catch(reject);
-                  });
-                return r;
-              });
-            }
-          } catch (e) {
-          }
+          log("按工具箱 XML 建块失败，退回 new_block", type, e);
+          block = null;
         }
       }
+    }
+    if (!block && workspace && typeof workspace.new_block === "function") {
+      try {
+        block = workspace.new_block(type);
+      } catch (e) {
+        error("创建积木失败", type, e);
+        return null;
+      }
+    }
+    if (!block) return null;
+    let mounted = false;
+    try {
+      const group = block.svg_group;
+      mounted = !!(group && group.isConnected);
+    } catch (e) {
+      mounted = false;
+    }
+    if (!mounted && typeof block.init_svg === "function") {
+      try {
+        block.init_svg();
+      } catch (e) {
+        log("init_svg 失败", type, e);
+      }
+    }
+    if (typeof block.render === "function") {
+      try {
+        block.render();
+      } catch (e) {
+      }
+    }
+    applyFields(block, fields);
+    return block;
+  }
+
+  // src/features/block-images.js
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var thumbCache = /* @__PURE__ */ new Map();
+  var pending = /* @__PURE__ */ new Map();
+  var failed = /* @__PURE__ */ new Set();
+  var queue = Promise.resolve();
+  var hostImageFn;
+  var STYLE_PROPS = [
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "stroke",
+    "stroke-width",
+    "stroke-opacity",
+    "opacity",
+    "visibility",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "letter-spacing",
+    "text-anchor",
+    "dominant-baseline"
+  ];
+  function inlineComputedStyles(source, clone) {
+    const sources = [source].concat(Array.from(source.querySelectorAll("*")));
+    const clones = [clone].concat(Array.from(clone.querySelectorAll("*")));
+    const count = Math.min(sources.length, clones.length);
+    for (let i2 = 0; i2 < count; i2++) {
+      const target = clones[i2];
+      if (!target || !target.style) continue;
+      let computed;
+      try {
+        computed = getComputedStyle(sources[i2]);
+      } catch (e) {
+        continue;
+      }
+      if (!computed) continue;
+      for (const prop of STYLE_PROPS) {
+        const value = computed.getPropertyValue(prop);
+        if (value) target.style.setProperty(prop, value);
+      }
+    }
+  }
+  function renderSvg(workspace, type, fields) {
+    const Blockly2 = window.Blockly;
+    if (!workspace) return null;
+    const events = Blockly2 && Blockly2.events;
+    let block;
+    let eventsDisabled = false;
+    try {
+      if (events && typeof events.disable === "function") {
+        events.disable();
+        eventsDisabled = true;
+      }
+    } catch (e) {
+    }
+    try {
+      block = createBlock(workspace, type, fields);
+      if (!block) return null;
+      const group = block.svg_group || (typeof block.get_svg_root === "function" ? block.get_svg_root() : null) || (typeof block.getSvgRoot === "function" ? block.getSvgRoot() : null);
+      if (!group || typeof group.getBBox !== "function") {
+        log("积木没有可用的 svg_group，改走宿主导出", type);
+        return null;
+      }
+      let box = null;
+      try {
+        box = group.getBBox();
+      } catch (e) {
+        box = null;
+      }
+      if ((!box || !box.width || !box.height) && typeof block.get_height_width === "function") {
+        const size = block.get_height_width();
+        if (size && size.width && size.height) box = { x: 0, y: 0, width: size.width, height: size.height };
+      }
+      if (!box || !box.width || !box.height) {
+        log("积木 bbox 为空，改走宿主导出", type);
+        return null;
+      }
+      const pad = 4;
+      const width = box.width + pad * 2;
+      const height = box.height + pad * 2;
+      const clone = group.cloneNode(true);
+      inlineComputedStyles(group, clone);
+      clone.removeAttribute("transform");
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", `${box.x - pad} ${box.y - pad} ${width} ${height}`);
+      svg.setAttribute("width", String(Math.ceil(width)));
+      svg.setAttribute("height", String(Math.ceil(height)));
+      const tall = height > width * 1.5;
+      svg.setAttribute("preserveAspectRatio", tall ? "xMinYMin slice" : "xMinYMin meet");
+      svg.setAttribute("aria-hidden", "true");
+      svg.style.pointerEvents = "none";
+      svg.appendChild(clone);
+      return { svg, width, height, tall };
+    } catch (e) {
+      error("自渲染积木缩略图失败", type, e);
+      return null;
+    } finally {
+      try {
+        if (block && typeof block.dispose === "function") block.dispose(false, false);
+      } catch (e) {
+      }
+      try {
+        if (eventsDisabled) events.enable();
+      } catch (e) {
+      }
+    }
+  }
+  function resolveHostImageFn() {
+    if (hostImageFn) return hostImageFn;
+    const bridge = window.nemo_plugin_bridge;
+    if (bridge && typeof bridge.block_type_to_image === "function") {
+      hostImageFn = (options) => bridge.block_type_to_image(options);
+      return hostImageFn;
+    }
+    const pick = (exportsValue) => {
+      if (exportsValue && typeof exportsValue.block_type_to_image === "function") return exportsValue;
+      return void 0;
+    };
+    let mod = webpackReq ? scanCachedModules(webpackReq, pick) : void 0;
+    if (!mod) {
+      mod = probeFactories(webpackReq, {
+        sourceMatch: (source) => source.includes("block_type_to_image"),
+        visit: pick
+      });
+    }
+    if (mod) hostImageFn = (options) => mod.block_type_to_image(options);
+    return hostImageFn;
+  }
+  function restoreBlinkEvents() {
+    try {
+      if (window.Blockly && window.Blockly.events) window.Blockly.events.enable();
+    } catch (e) {
+    }
+  }
+  async function exportPng(type) {
+    const fn = resolveHostImageFn();
+    if (!fn) return null;
+    try {
+      const result = await fn({ block_type: type });
+      if (result && typeof result.data_url === "string") return result;
+      log("宿主导出积木图片返回异常", type, result);
+      return null;
+    } catch (e) {
+      error("宿主导出积木图片失败", type, e);
+      restoreBlinkEvents();
+      failed.add(type);
+      return null;
+    }
+  }
+  function getBlockThumb(workspace, type, fields) {
+    const key = fields ? `${type}|${JSON.stringify(fields)}` : type;
+    if (thumbCache.has(key)) return Promise.resolve(thumbCache.get(key));
+    if (pending.has(key)) return pending.get(key);
+    const task = queue.then(async () => {
+      let value = null;
+      const rendered = renderSvg(workspace, type, fields);
+      if (rendered) {
+        value = { svg: rendered.svg, tall: rendered.tall };
+      } else if (!failed.has(type)) {
+        const png = await exportPng(type);
+        if (png) value = { data_url: png.data_url, tall: png.height > png.width * 1.5 };
+      }
+      thumbCache.set(key, value);
+      pending.delete(key);
+      return value;
+    });
+    queue = task.catch(() => {
+    });
+    pending.set(key, task);
+    return task;
+  }
+
+  // src/features/block-search.js
+  var CLS = "cuel-bsearch";
+  var MAX_RESULTS = 40;
+  var VAR_FIELDS = ["VAR", "valname"];
+  var VARIABLE_GET = ["variables_get", "data_variable"];
+  var VARIABLE_SET = ["variables_set", "data_setvariableto"];
+  var VARIABLE_CHANGE = ["change_variable", "data_changevariableby"];
+  var PROCEDURE_CALL = ["procedures_2_callnoreturn", "procedures_2_callreturn", "procedures_callnoreturn", "procedures_callreturn"];
+  var STYLE = `
+.${CLS} {
+    position: fixed;
+    z-index: 10000;
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: #ffffff;
+    color: rgba(0, 0, 0, 0.88);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+    direction: ltr;
+    animation: cuel-bsearch-in 120ms ease-out;
+}
+@keyframes cuel-bsearch-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+.${CLS} * {
+    box-sizing: border-box;
+}
+.${CLS}__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+.${CLS}__icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: rgba(0, 0, 0, 0.45);
+}
+.${CLS}__input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font: inherit;
+    color: rgba(0, 0, 0, 0.88);
+}
+.${CLS}__input::placeholder {
+    color: rgba(0, 0, 0, 0.4);
+}
+.${CLS}__count {
+    flex: none;
+    font-size: 12px;
+    color: rgba(0, 0, 0, 0.45);
+}
+.${CLS}__list {
+    max-height: 340px;
+    padding: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+.${CLS}__list::-webkit-scrollbar {
+    width: 6px;
+}
+.${CLS}__list::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.16);
+}
+.${CLS}__item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.${CLS}__item.is-active {
+    background: rgba(123, 61, 177, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(123, 61, 177, 0.18);
+}
+.${CLS}__thumb {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 118px;
+    height: 36px;
+}
+.${CLS}__thumb svg,
+.${CLS}__thumb img {
+    display: block;
+    max-width: 118px;
+    max-height: 36px;
+    width: auto;
+    height: auto;
+    -webkit-user-drag: none;
+}
+.${CLS}__thumb svg.${CLS}__thumb--tall,
+.${CLS}__thumb img.${CLS}__thumb--tall {
+    width: 118px;
+    height: 36px;
+    max-width: 118px;
+    max-height: 36px;
+}
+.${CLS}__thumb--empty {
+    width: 36px;
+    height: 10px;
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.06);
+}
+.${CLS}__label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: inherit;
+}
+.${CLS}__label b {
+    font-weight: 600;
+    color: #7b3db1;
+}
+.${CLS}__foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-top: 1px solid rgba(0, 0, 0, 0.06);
+    font-size: 11px;
+    color: rgba(0, 0, 0, 0.45);
+}
+.${CLS}__foot kbd {
+    font: inherit;
+    padding: 0 4px;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.04);
+    color: rgba(0, 0, 0, 0.65);
+}
+.${CLS}__hint {
+    padding: 22px 12px;
+    text-align: center;
+    color: rgba(0, 0, 0, 0.45);
+}
+.${CLS}__hint--inline {
+    padding: 8px 8px 2px;
+    margin-bottom: 2px;
+    text-align: left;
+    font-size: 12px;
+    border-bottom: 1px dashed rgba(0, 0, 0, 0.06);
+}
+`;
+  var styleInjected = false;
+  var indexCache = { entries: [], typeCount: -1, promise: null };
+  var active = null;
+  function ensureStyle() {
+    if (styleInjected) return;
+    addStyle(STYLE);
+    styleInjected = true;
+  }
+  function normalize(text) {
+    return String(text || "").toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g, "");
+  }
+  function resolveMsgText(Blockly2, raw) {
+    if (typeof raw !== "string") return "";
+    return raw.replace(/%\{BKY_([A-Za-z0-9_]+)\}/g, (match, key) => Blockly2.Msg && Blockly2.Msg[key] || key);
+  }
+  function resolveLabel(Blockly2, def, type) {
+    let raw = def && typeof def.message0 === "string" ? def.message0 : "";
+    if (!raw) return type;
+    raw = resolveMsgText(Blockly2, raw);
+    raw = raw.replace(/%\d+/g, " ").replace(/\s+/g, " ").trim();
+    return raw || type;
+  }
+  function extractOptions(Blockly2, def) {
+    if (!def || typeof def !== "object") return [];
+    const out = [];
+    for (const key of Object.keys(def)) {
+      if (!/^args\d+$/.test(key)) continue;
+      const args = def[key];
+      if (!Array.isArray(args)) continue;
+      for (const arg of args) {
+        if (!arg || arg.type !== "field_dropdown" || !Array.isArray(arg.options)) continue;
+        for (const option of arg.options) {
+          const raw = Array.isArray(option) ? option[0] : option && option.label;
+          const text = resolveMsgText(Blockly2, raw).trim();
+          if (text) out.push(text);
+        }
+      }
+    }
+    return out;
+  }
+  function hasBlockType(type) {
+    return !!(type && window.Blockly && window.Blockly.Blocks && window.Blockly.Blocks[type]);
+  }
+  function pickType(candidates) {
+    return candidates.find(hasBlockType) || "";
+  }
+  function fieldText(field) {
+    if (!field) return "";
+    try {
+      const text = typeof field.get_text === "function" ? field.get_text() : field.text;
+      return typeof text === "string" ? text.trim() : "";
+    } catch (e) {
+      return "";
+    }
+  }
+  function collectWorkspaceNames(workspace) {
+    const variables = /* @__PURE__ */ new Set();
+    const procedures = /* @__PURE__ */ new Set();
+    try {
+      const map = typeof workspace.get_variable_map === "function" && workspace.get_variable_map() || typeof workspace.getVariableMap === "function" && workspace.getVariableMap();
+      const list = map && typeof map.get_all_variables === "function" && map.get_all_variables() || map && typeof map.getAllVariables === "function" && map.getAllVariables() || [];
+      list.forEach((variable) => {
+        const name = variable && variable.name;
+        if (typeof name === "string" && name.trim()) variables.add(name.trim());
+      });
+    } catch (e) {
+    }
+    let blocks = [];
+    try {
+      blocks = workspace && typeof workspace.get_all_blocks === "function" && workspace.get_all_blocks() || [];
+    } catch (e) {
+      blocks = [];
+    }
+    for (const block of blocks) {
+      if (!block) continue;
+      const type = block.type || "";
+      const inputs = block.inputList || [];
+      for (const input of inputs) {
+        const fields = input && input.fieldRow || [];
+        for (const field of fields) {
+          if (!field || !field.name) continue;
+          const text = fieldText(field);
+          if (!text) continue;
+          if (VAR_FIELDS.includes(field.name)) variables.add(text);
+          else if (field.name === "NAME" && type.startsWith("procedures_")) procedures.add(text);
+        }
+      }
+    }
+    return { variables: Array.from(variables), procedures: Array.from(procedures) };
+  }
+  function buildVariableEntries(name) {
+    const out = [];
+    const fields = { VAR: name, valname: name };
+    const getType = pickType(VARIABLE_GET);
+    const setType = pickType(VARIABLE_SET);
+    const changeType = pickType(VARIABLE_CHANGE);
+    if (getType) out.push(createEntry(getType, name, { fields, kind: "variable" }));
+    if (setType) out.push(createEntry(setType, `将 ${name} 设为 0`, { fields, kind: "variable" }));
+    if (changeType) out.push(createEntry(changeType, `将 ${name} 增加 1`, { fields, kind: "variable" }));
+    return out;
+  }
+  function buildProcedureEntries(name) {
+    const type = pickType(PROCEDURE_CALL);
+    return type ? [createEntry(type, name, { fields: { NAME: name }, kind: "procedure" })] : [];
+  }
+  function dedupeEntries(entries) {
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    for (const entry of entries) {
+      const key = `${entry.type}|${entry.norm}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(entry);
+    }
+    return out;
+  }
+  function buildDynamicEntries(workspace) {
+    const names = collectWorkspaceNames(workspace);
+    const entries = [];
+    names.variables.forEach((name) => entries.push(...buildVariableEntries(name)));
+    names.procedures.forEach((name) => entries.push(...buildProcedureEntries(name)));
+    return entries;
+  }
+  function getIndex(Blockly2) {
+    const typeCount = Object.keys(Blockly2.Blocks).length;
+    if (indexCache.typeCount === typeCount) return Promise.resolve(indexCache.entries);
+    if (indexCache.promise) return indexCache.promise;
+    indexCache.promise = (async () => {
+      const xmlMap2 = getToolboxXmlMap();
+      let types = Object.keys(Blockly2.Blocks);
+      if (xmlMap2) {
+        const filtered = types.filter((type) => Object.prototype.hasOwnProperty.call(xmlMap2, type));
+        if (filtered.length) types = filtered;
+      }
+      const entries = [];
+      for (let i2 = 0; i2 < types.length; i2++) {
+        const type = types[i2];
+        let def = null;
+        try {
+          def = getBlockDefine(type);
+        } catch (e) {
+          def = null;
+        }
+        let label = resolveLabel(Blockly2, def, type);
+        if (!label) label = labelFromInstance(Blockly2, type);
+        const labelIsType = !label;
+        if (!label) label = type;
+        const entry = createEntry(type, label, {
+          color: def && typeof def.colour === "string" ? def.colour : "",
+          options: extractOptions(Blockly2, def)
+        });
+        entry.labelIsType = labelIsType;
+        entries.push(entry);
+        if (i2 > 0 && i2 % 40 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      entries.sort((a, b) => a.labelIsType === b.labelIsType ? 0 : a.labelIsType ? 1 : -1);
+      log("积木索引完成", entries.length);
+      indexCache.entries = entries;
+      indexCache.typeCount = types.length;
+      indexCache.promise = null;
+      return entries;
+    })();
+    return indexCache.promise;
+  }
+  function rank(entry, query) {
+    if (!query) return 0;
+    const norm = entry.norm;
+    if (norm === query) return 0;
+    if (norm.startsWith(query)) return 1;
+    if (entry.typeNorm === query) return 2;
+    if (entry.typeNorm.includes(query)) return 3;
+    if (norm.includes(query)) return 4;
+    const options = entry.optionsNorm || [];
+    if (options.includes(query)) return 5;
+    if (options.some((option) => option.startsWith(query))) return 6;
+    if (options.some((option) => option.includes(query))) return 7;
+    const optionPinyin = entry.optionsPinyin || [];
+    if (optionPinyin.includes(query)) return 8;
+    if (optionPinyin.some((item) => item.includes(query))) return 9;
+    if (entry.pinyin.includes(query)) return 10;
+    if (entry.initials.includes(query)) return 11;
+    if (entry.pinyin.some((p) => p.startsWith(query))) return 12;
+    if (entry.initials.some((p) => p.startsWith(query))) return 13;
+    if (entry.pinyin.some((p) => p.includes(query))) return 14;
+    if (entry.initials.some((p) => p.includes(query))) return 15;
+    return -1;
+  }
+  function createEntry(type, label, meta = {}) {
+    const options = Array.isArray(meta.options) ? meta.options : [];
+    return {
+      type,
+      label,
+      norm: normalize(label),
+      typeNorm: normalize(type),
+      pinyin: toPinyinVariants(label, 6),
+      initials: toPinyinInitialVariants(label, 6),
+      // 下拉框选项文案，参与匹配（如搜「隐藏」或「yincang」都能找到带该选项的积木）
+      optionsNorm: options.map(normalize).filter(Boolean),
+      optionsPinyin: options.reduce((all, option) => all.concat(toPinyinVariants(option, 6)), []),
+      // 插入时要预设的字段值（变量名 / 函数名）
+      fields: meta.fields || null,
+      kind: meta.kind || "",
+      color: meta.color || ""
+    };
+  }
+  function searchEntries(entries, rawQuery, limit = MAX_RESULTS) {
+    const query = normalize(rawQuery);
+    if (!query) return entries.slice(0, limit).map((entry) => ({ entry, score: 0 }));
+    const hits = [];
+    for (const entry of entries) {
+      const score = rank(entry, query);
+      if (score >= 0) hits.push({ entry, score });
+    }
+    hits.sort((a, b) => {
+      if (a.score !== b.score) return a.score - b.score;
+      if (!a.entry.labelIsType !== !b.entry.labelIsType) return a.entry.labelIsType ? 1 : -1;
+      if (a.entry.label.length !== b.entry.label.length) return a.entry.label.length - b.entry.label.length;
+      return a.entry.label.localeCompare(b.entry.label, "zh-Hans-CN");
+    });
+    return hits.slice(0, limit);
+  }
+  function screenToWorkspace(workspace, screenX, screenY) {
+    const svgRect = workspace.get_parent_svg().getBoundingClientRect();
+    const scale = workspace.scale;
+    return {
+      x: (screenX - svgRect.left) / scale - workspace.scroll_xy[0],
+      y: (screenY - svgRect.top) / scale - workspace.scroll_xy[1]
+    };
+  }
+  function positionPanel(panel, x, y) {
+    const pad = 8;
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    let left = Math.min(x, window.innerWidth - width - pad);
+    let top = y + 6;
+    if (top + height > window.innerHeight - pad) top = Math.max(pad, y - height - 6);
+    panel.style.left = Math.max(pad, left) + "px";
+    panel.style.top = Math.max(pad, top) + "px";
+  }
+  function closeBlockSearch() {
+    if (!active) return;
+    document.removeEventListener("mousedown", active.onDocumentDown, true);
+    active.panel.remove();
+    active = null;
+  }
+  async function openBlockSearch(workspace, clientX, clientY) {
+    closeBlockSearch();
+    ensureStyle();
+    const panel = document.createElement("div");
+    panel.className = CLS;
+    panel.dataset.cuel = "block-search";
+    const head = document.createElement("div");
+    head.className = `${CLS}__head`;
+    head.innerHTML = `
+        <svg class="${CLS}__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5L21 21"></path>
+        </svg>`;
+    const input = document.createElement("input");
+    input.className = `${CLS}__input`;
+    input.type = "text";
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.placeholder = "搜索积木 / 拼音 / 缩写";
+    const count = document.createElement("span");
+    count.className = `${CLS}__count`;
+    head.append(input, count);
+    const list = document.createElement("div");
+    list.className = `${CLS}__list`;
+    const foot = document.createElement("div");
+    foot.className = `${CLS}__foot`;
+    foot.innerHTML = "<kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>Enter</kbd> 插入 <kbd>Esc</kbd> 关闭";
+    panel.append(head, list, foot);
+    document.body.appendChild(panel);
+    const state = {
+      workspace,
+      panel,
+      list,
+      input,
+      count,
+      hits: [],
+      cursor: 0,
+      query: "",
+      origin: { x: clientX, y: clientY },
+      onDocumentDown: null
+    };
+    active = state;
+    const hint = document.createElement("div");
+    hint.className = `${CLS}__hint`;
+    hint.textContent = "正在索引积木…";
+    list.appendChild(hint);
+    positionPanel(panel, clientX, clientY);
+    input.focus({ preventScroll: true });
+    state.onDocumentDown = (event) => {
+      if (!panel.contains(event.target)) closeBlockSearch();
+    };
+    document.addEventListener("mousedown", state.onDocumentDown, true);
+    panel.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (!state.hits.length) return;
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        setCursor(state, (state.cursor + delta + state.hits.length) % state.hits.length);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        insertBlock(state, state.hits[state.cursor]?.entry);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeBlockSearch();
+      }
+    });
+    let scrollScheduled = false;
+    list.addEventListener("scroll", () => {
+      if (scrollScheduled) return;
+      scrollScheduled = true;
+      requestAnimationFrame(() => {
+        scrollScheduled = false;
+        loadVisibleImages(state);
+      });
+    });
+    let composing = false;
+    input.addEventListener("compositionstart", () => composing = true);
+    input.addEventListener("compositionend", () => {
+      composing = false;
+      render();
+    });
+    input.addEventListener("input", () => {
+      if (composing) return;
+      render();
+    });
+    const Blockly2 = await getBlockly();
+    const entries = await getIndex(Blockly2);
+    if (active !== state) return;
+    state.entries = dedupeEntries(buildDynamicEntries(workspace).concat(entries));
+    render();
+    positionPanel(panel, clientX, clientY);
+    function render() {
+      const raw = input.value || "";
+      if (!state.entries) return;
+      state.query = normalize(raw);
+      state.hits = searchEntries(state.entries || [], raw);
+      state.fallbackName = "";
+      if (!state.hits.length && raw.trim()) {
+        const fallback = buildVariableEntries(raw.trim());
+        if (fallback.length) {
+          state.hits = fallback.map((entry) => ({ entry, score: 0 }));
+          state.fallbackName = raw.trim();
+        }
+      }
+      state.cursor = 0;
+      state.rows = [];
+      count.textContent = state.hits.length ? state.hits.length >= MAX_RESULTS ? `${MAX_RESULTS}+` : String(state.hits.length) : "";
+      list.textContent = "";
+      if (!state.hits.length) {
+        const empty = document.createElement("div");
+        empty.className = `${CLS}__hint`;
+        empty.textContent = raw ? "没有匹配的积木" : "没有可用的积木";
+        list.appendChild(empty);
+      } else {
+        if (state.fallbackName) {
+          const tip = document.createElement("div");
+          tip.className = `${CLS}__hint ${CLS}__hint--inline`;
+          tip.textContent = `没有匹配的积木，把「${state.fallbackName}」当作变量名`;
+          list.appendChild(tip);
+        }
+        state.hits.forEach((hit, i2) => {
+          const row = createItem(state, hit.entry, i2);
+          list.appendChild(row.item);
+          state.rows.push(row);
+        });
+        loadVisibleImages(state);
+        setCursor(state, 0);
+      }
+      state.list.scrollTop = 0;
+    }
+    render();
+  }
+  function createItem(state, entry, i2) {
+    const item = document.createElement("div");
+    item.className = `${CLS}__item`;
+    item.dataset.type = entry.type;
+    item.dataset.index = String(i2);
+    const thumb = document.createElement("span");
+    thumb.className = `${CLS}__thumb`;
+    const placeholder = document.createElement("span");
+    placeholder.className = `${CLS}__thumb--empty`;
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(entry.color)) placeholder.style.background = `${entry.color}33`;
+    thumb.appendChild(placeholder);
+    const label = document.createElement("span");
+    label.className = `${CLS}__label`;
+    appendHighlighted(label, entry.label, state.query);
+    item.append(thumb, label);
+    item.addEventListener("mouseenter", () => setCursor(state, i2));
+    item.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      insertBlock(state, entry);
+    });
+    return { item, entry, thumb, loaded: false };
+  }
+  function appendHighlighted(container, label, query) {
+    if (!query) {
+      container.textContent = label;
+      return;
+    }
+    const lower = label.toLowerCase();
+    const at = lower.indexOf(query);
+    if (at < 0) {
+      container.textContent = label;
+      return;
+    }
+    container.append(document.createTextNode(label.slice(0, at)));
+    const mark = document.createElement("b");
+    mark.textContent = label.slice(at, at + query.length);
+    container.append(mark, document.createTextNode(label.slice(at + query.length)));
+  }
+  function setCursor(state, index) {
+    state.cursor = index;
+    const items = state.list.querySelectorAll(`.${CLS}__item`);
+    items.forEach((item, i2) => item.classList.toggle("is-active", i2 === index));
+    const node = items[index];
+    if (!node) return;
+    const listBox = state.list;
+    const nodeRect = node.getBoundingClientRect();
+    const boxRect = listBox.getBoundingClientRect();
+    if (nodeRect.top < boxRect.top) listBox.scrollTop -= boxRect.top - nodeRect.top;
+    else if (nodeRect.bottom > boxRect.bottom) listBox.scrollTop += nodeRect.bottom - boxRect.bottom;
+  }
+  function loadVisibleImages(state) {
+    if (!state.rows || !state.rows.length) return;
+    const box = state.list.getBoundingClientRect();
+    for (const row of state.rows) {
+      if (row.loaded) continue;
+      const rect = row.item.getBoundingClientRect();
+      if (rect.bottom < box.top - 40 || rect.top > box.bottom + 40) continue;
+      row.loaded = true;
+      const thumb = row.thumb;
+      getBlockThumb(state.workspace, row.entry.type, row.entry.fields).then((media) => {
+        if (!media || !thumb.isConnected) return;
+        let node = null;
+        if (media.svg) {
+          node = media.svg;
+        } else if (media.data_url) {
+          node = document.createElement("img");
+          node.src = media.data_url;
+          node.alt = "";
+          node.draggable = false;
+        }
+        if (!node) return;
+        if (media.tall) node.classList.add(`${CLS}__thumb--tall`);
+        thumb.textContent = "";
+        thumb.appendChild(node);
+      });
+    }
+  }
+  function insertBlock(state, entry) {
+    if (!entry) return;
+    const { workspace, origin } = state;
+    closeBlockSearch();
+    try {
+      const pos = screenToWorkspace(workspace, origin.x, origin.y);
+      const block = createBlock(workspace, entry.type, entry.fields);
+      if (!block) return;
+      if (typeof block.move_by === "function") block.move_by([pos.x, pos.y]);
+      if (typeof block.render === "function") block.render();
+      log("快速添加积木", entry.type, entry.fields || "");
+    } catch (e) {
+      log("插入积木失败", entry.type, e);
+    }
+  }
+
+  // src/features/knpro.js
+  var KN_PROBE_MARKERS = ["getStageTarget", "DialogApi", "addError", "BlockParser", "jsonFetch"];
+  var KN_PROBE_TRIES = 40;
+  var KN_PROBE_INTERVAL = 100;
+  var VERSION_IN_SOURCE = /["']1\.\d{1,3}\.\d{1,3}["']/;
+  var isModuleExports = (value) => value !== null && (typeof value === "object" || typeof value === "function");
+  function readVersion(exportsValue) {
+    if (!isModuleExports(exportsValue)) return void 0;
+    const versionStr = exportsValue.i || exportsValue.i8;
+    return typeof versionStr === "string" && versionStr.startsWith("1.") ? versionStr : void 0;
+  }
+  async function knPro() {
+    const found = { stageUtils: false, dialog: false, errorCollector: false, blockParser: false, sdk: false };
+    const collected = () => {
+      if (!found.stageUtils) return false;
+      if (isPlayer()) return true;
+      if (!found.dialog || !found.errorCollector || !found.blockParser) return false;
+      return isPC() || found.sdk;
+    };
+    function hijackFunc(fn, callback) {
+      return function(...args) {
+        const context = this;
+        const getResult = () => fn.apply(context, args);
+        return callback.call(context, args, getResult);
+      };
+    }
+    const visitModule = (exportsValue, id) => {
+      if (!isModuleExports(exportsValue)) return false;
+      if (!found.stageUtils && typeof exportsValue.getStageTarget === "function") {
+        kn.stageUtils = {};
+        Object.assign(kn.stageUtils, exportsValue);
+        found.stageUtils = true;
+        log("StageUtils module id", id);
+      }
+      if (isPlayer()) return collected();
+      if (!found.dialog && exportsValue.DialogApi) {
+        Object.assign(kn, exportsValue);
+        found.dialog = true;
+      }
+      if (!found.errorCollector) {
+        try {
+          if (exportsValue.x.instance.addError) {
+            kn.ErrorCollector = exportsValue.x.instance;
+            found.errorCollector = true;
+          }
+        } catch (e) {
+        }
+      }
+      if (!found.blockParser && exportsValue.BlockParser) {
+        const BlockParser = exportsValue.BlockParser;
+        exportsValue.BlockParser = function() {
+          const blockParser = BlockParser.apply(arguments);
+          log("BlockParser", blockParser);
+          return blockParser;
+        };
+        found.blockParser = true;
+        Object.assign(kn, exportsValue);
+      }
+      if (!isPC() && !found.sdk) {
+        try {
+          if (exportsValue.$.sdk) {
+            const sdk = exportsValue.$.sdk;
+            log("sdk", sdk, id);
+            sdk.network.jsonFetch = hijackFunc(sdk.network.jsonFetch, (args, getr) => {
+              const r = getr();
+              const options = args[0];
+              if (options && typeof options.url === "string" && options.url.endsWith(".bcmkn"))
+                return new Promise((resolve, reject) => {
+                  r.then((data) => {
+                    log("jsonFetch", options, data);
+                    if (data.body.status === 200) processResponseText(data.body.body);
+                    resolve(data);
+                  }).catch(reject);
+                });
+              return r;
+            });
+            found.sdk = true;
+          }
+        } catch (e) {
+        }
+      }
+      return collected();
+    };
+    scanCachedModules(webpackReq, visitModule);
+    if (!collected()) {
+      (async () => {
+        for (let i2 = 0; i2 < KN_PROBE_TRIES && !collected(); i2++) {
+          await new Promise((resolve) => setTimeout(resolve, KN_PROBE_INTERVAL));
+          scanCachedModules(webpackReq, visitModule);
+        }
+        if (collected()) return;
+        probeFactories(webpackReq, {
+          sourceMatch: (source) => KN_PROBE_MARKERS.some((marker) => source.includes(marker)),
+          visit: visitModule
+        });
+        log("KN 宿主对象补齐情况", found);
+      })();
     }
     if (isPlayer()) {
     } else {
@@ -1552,23 +3581,13 @@ exports.extension = {
             });
           }
         }
-        for (const id of Object.keys(webpackReq.m)) {
-          try {
-            const cacheEntry = webpackReq(id);
-            const versionStr = cacheEntry.i || cacheEntry.i8;
-            if (versionStr) {
-              if (versionStr.startsWith("1.")) {
-                checkKnUpdate(versionStr);
-                (async () => {
-                  while ((await getElement("#init-loading")).style.display !== "none") await new Promise((resolve) => requestAnimationFrame(resolve));
-                  log("KittenN Version", versionStr);
-                  knNewToast("当前 KittenN 版本：" + versionStr, "icn_success", 5e3);
-                })();
-              }
-            }
-          } catch (e) {
-          }
-        }
+        const loading = await getElement("#init-loading");
+        while (loading.style.display !== "none") await new Promise((resolve) => requestAnimationFrame(resolve));
+        const versionStr = scanCachedModules(webpackReq, readVersion) || probeFactories(webpackReq, { sourceMatch: (source) => VERSION_IN_SOURCE.test(source), visit: readVersion });
+        if (!versionStr) return;
+        checkKnUpdate(versionStr);
+        log("KittenN Version", versionStr);
+        knNewToast("当前 KittenN 版本：" + versionStr, "icn_success", 5e3);
       })();
       (async () => {
         const Blocly = await getBlockly();
@@ -1699,183 +3718,13 @@ exports.extension = {
         enableCatBlock();
       })();
       (async () => {
-        const Blockly2 = await getBlockly();
         const workspace = await getWorkspace();
         const target = workspace.get_canvas().parentNode;
-        let floatingList = null;
-        function screenToWorkspace(screenX, screenY, workspace2) {
-          const svgRect = workspace2.get_parent_svg().getBoundingClientRect();
-          const canvasX = screenX - svgRect.left;
-          const canvasY = screenY - svgRect.top;
-          const scale = workspace2.scale;
-          return {
-            x: canvasX / scale - workspace2.scroll_xy[0],
-            y: canvasY / scale - workspace2.scroll_xy[1]
-          };
-        }
-        async function showFloatingSearch(clientX, clientY) {
-          if (floatingList) {
-            floatingList.remove();
-            floatingList = null;
-          }
-          const container = document.createElement("div");
-          container.className = "floating-block-search";
-          Object.assign(container.style, {
-            position: "fixed",
-            left: clientX + "px",
-            top: clientY + "px",
-            zIndex: "10000",
-            background: "white",
-            border: "1px solid #ccc",
-            borderRadius: "6px",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-            width: "220px",
-            fontFamily: "sans-serif",
-            fontSize: "14px",
-            overflow: "hidden"
-          });
-          const input = document.createElement("input");
-          input.type = "text";
-          input.placeholder = "搜索积木块...";
-          Object.assign(input.style, {
-            width: "100%",
-            boxSizing: "border-box",
-            border: "none",
-            outline: "none",
-            padding: "8px 12px",
-            fontSize: "inherit",
-            borderBottom: "1px solid #eee"
-          });
-          container.appendChild(input);
-          const list = document.createElement("ul");
-          Object.assign(list.style, {
-            listStyle: "none",
-            margin: "0",
-            padding: "4px 0",
-            maxHeight: "200px",
-            overflowY: "auto"
-          });
-          container.appendChild(list);
-          let highlightedIndex = -1;
-          async function renderList(filterText = "") {
-            list.innerHTML = "";
-            const lowerFilter = filterText.toLowerCase();
-            const filtered = Object.keys(Blockly2.Blocks).map((type) => {
-              const block = getBlockDefine(type);
-              let label = block.message0;
-              if (label.startsWith("%{BKY_")) {
-                label = label.slice(6, block.message0.length - 1);
-                label = Blockly2.Msg[label] || label;
-              }
-              return {
-                label,
-                type
-              };
-            }).filter((b) => b.label.toLowerCase().includes(lowerFilter) || b.type.toLowerCase().includes(lowerFilter));
-            if (filtered.length === 0) {
-              const empty = document.createElement("li");
-              empty.textContent = "无匹配积木";
-              Object.assign(empty.style, {
-                padding: "8px 12px",
-                color: "#999",
-                fontStyle: "italic"
-              });
-              list.appendChild(empty);
-              highlightedIndex = -1;
-              return;
-            }
-            filtered.forEach((block, idx) => {
-              const li = document.createElement("li");
-              li.textContent = block.label;
-              li.dataset.type = block.type;
-              li.dataset.index = idx;
-              Object.assign(li.style, {
-                padding: "6px 12px",
-                cursor: "pointer",
-                transition: "background 0.1s",
-                background: idx === highlightedIndex ? "#e0f0ff" : "transparent"
-              });
-              li.addEventListener("mouseenter", () => {
-                highlightedIndex = idx;
-                updateHighlight();
-              });
-              li.addEventListener("mousedown", (e) => {
-                e.preventDefault();
-                selectBlock(block.type);
-              });
-              list.appendChild(li);
-            });
-          }
-          function updateHighlight() {
-            const items = list.querySelectorAll("li[data-type]");
-            items.forEach((li, idx) => {
-              li.style.background = idx === highlightedIndex ? "#e0f0ff" : "transparent";
-            });
-            const active = list.querySelector(`li[data-index="${highlightedIndex}"]`);
-            if (active) {
-              active.scrollIntoView({ block: "nearest" });
-            }
-          }
-          function selectBlock(type) {
-            const pos = screenToWorkspace(parseInt(container.style.left), parseInt(container.style.top), workspace);
-            const block = workspace.new_block(type);
-            block.init_svg();
-            block.move_by([pos.x, pos.y]);
-            block.render();
-            container.remove();
-            floatingList = null;
-          }
-          input.addEventListener("input", async () => {
-            highlightedIndex = 0;
-            await renderList(input.value);
-          });
-          container.addEventListener("keydown", (e) => {
-            const items = list.querySelectorAll("li[data-type]");
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              if (items.length > 0) {
-                highlightedIndex = Math.min(highlightedIndex + 1, items.length - 1);
-                updateHighlight();
-              }
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              if (items.length > 0) {
-                highlightedIndex = Math.max(highlightedIndex - 1, 0);
-                updateHighlight();
-              }
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              if (highlightedIndex >= 0 && items.length > 0) {
-                const type = items[highlightedIndex].dataset.type;
-                selectBlock(type);
-              }
-            } else if (e.key === "Escape") {
-              container.remove();
-              floatingList = null;
-            }
-          });
-          const closeHandler = (e) => {
-            if (!container.contains(e.target)) {
-              container.remove();
-              floatingList = null;
-              document.removeEventListener("mousedown", closeHandler);
-            }
-          };
-          setTimeout(() => {
-            document.addEventListener("mousedown", closeHandler);
-          }, 0);
-          document.body.appendChild(container);
-          floatingList = container;
-          await renderList("");
-          input.focus();
-        }
-        target.addEventListener("click", function(event) {
-          if (event.shiftKey) {
-            event.preventDefault();
-            event.stopPropagation();
-            console.log("Shift + 点击触发悬浮搜索");
-            showFloatingSearch(event.clientX, event.clientY);
-          }
+        target.addEventListener("click", (event) => {
+          if (!event.shiftKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openBlockSearch(workspace, event.clientX, event.clientY);
         });
       })();
     }
@@ -1924,12 +3773,23 @@ exports.extension = {
       error(e.error.stack);
     });
     if (isEnv(ENV.BN)) betterNemo();
-    async () => {
+    (async () => {
       const getCreateFunc = () => heart?.runtime_manager?.run_mgr?.interpreter_factory?.create;
-      while (!getCreateFunc()) await new Promise((resolve) => requestAnimationFrame(resolve));
+      while (!getCreateFunc())
+        await new Promise((resolve) => requestAnimationFrame(resolve));
       const createInterpreter = getCreateFunc();
       heart.runtime_manager.run_mgr.interpreter_factory.create = function(t, e, i2, o, r, n, a, _, c) {
-        const interpreter = createInterpreter.apply(this, [t, e, i2, o, r, n, a, _, c]);
+        const interpreter = createInterpreter.apply(this, [
+          t,
+          e,
+          i2,
+          o,
+          r,
+          n,
+          a,
+          _,
+          c
+        ]);
         const optiCompiler = this.program_cache.opti_compiler;
         const getStepArgs = interpreter.get_step_args;
         interpreter.get_step_args = function() {
@@ -1940,25 +3800,44 @@ exports.extension = {
         const compileStatement = optiCompiler.compile_statement;
         optiCompiler.compile_statement = function(ast) {
           if (!ast) return { statements: "" };
-          if (ast.type === "ext_MY_EXTENSION_c_test" && typeof ast.child_block === "object" && ast.child_block[0]) {
-            const childBlockCode = this.compile_statement(ast.child_block[0]).statements.flat(Infinity)[1];
+          if (ast.type === "ext_DEBUG_func" && typeof ast.child_block === "object" && ast.child_block[0]) {
+            const break_id = this.state.push_breakable();
+            const push = this.state.push_yield_level(ast);
+            const r2 = this.compile_statement(ast.child_block[0]);
+            const yield_reset = this.state.create_yield_reset_point();
+            const iter_yield = this.state.create_iteration_yield_point();
+            const pop = this.state.pop_yield_level(ast);
+            this.state.pop_breakable();
             const stepArgs = interpreter.__step_args;
-            const func = () => {
-              new Function("X", childBlockCode)(stepArgs);
+            window.__cue_func = {
+              ext_DEBUG_func: (codeBlock) => {
+                setTimeout(() => {
+                  codeBlock();
+                }, 10);
+              }
             };
-            window.__cue_func = { a: func };
             return {
-              statements: [`window.__cue_func.a();`]
+              statements: [
+                "__cue_func.ext_DEBUG_func(()=>{",
+                push,
+                r2.statements,
+                yield_reset,
+                iter_yield,
+                pop,
+                "});"
+              ]
             };
           }
           const code = compileStatement.apply(this, [ast]);
           return code;
         };
+        log("interpreter", interpreter, "optiCompiler", optiCompiler);
         return interpreter;
       };
-    };
+    })();
     (async () => {
-      while (!heart.runtime_manager.run_mgr.send_action) await new Promise((resolve) => requestAnimationFrame(resolve));
+      while (!heart.runtime_manager.run_mgr.send_action)
+        await new Promise((resolve) => requestAnimationFrame(resolve));
       const sa = heart.runtime_manager.run_mgr.send_action;
       heart.runtime_manager.run_mgr.send_action = function() {
         const result = sa.apply(this, arguments);
@@ -1977,11 +3856,20 @@ exports.extension = {
       setInterval(() => reloadToolbox(), 2e3);
     }
     async function testExtension(file) {
-      installExt(await (await fetch("http://192.168.1.6:8080/" + file)).text(), false, file);
+      installExt(
+        await (await fetch("http:/localhost:8080/" + file)).text(),
+        false,
+        file
+      );
     }
     if (window.__DEBUG__ && !isPlayer() && !new URLSearchParams(location.search).has("workId")) {
+      testExtension("other/调试.cue.js");
     }
-    const SCRIPT_UPDATE_DESC = `# 2026.11.22
+    const SCRIPT_UPDATE_DESC = `# 2026.12.10
+修复 [KN] 画板、背包等界面无法打开
+更新 [KN 移动端] 环境支持
+更新 [KN] 积木快速搜索优化
+# 2026.11.22
 修复 [KN] 更新 1.8.52 后无法检测更新
 修复 [KN] 扩展无法被保存到作品中
 # 2026.8.28
@@ -2002,7 +3890,8 @@ exports.extension = {
         更新: "dodgerblue",
         修复: "orange"
       };
-      if (Object.keys(color).includes(tag)) text = text.slice(tag.length), tag = `<div style="color: #FFF;font-size: 14px;line-height:24px;background-color: ${color[tag]};border-radius: 10px;padding-left: 8px;padding-right: 8px;margin-right: 5px;">${tag}</div>`;
+      if (Object.keys(color).includes(tag))
+        text = text.slice(tag.length), tag = `<div style="color: #FFF;font-size: 14px;line-height:24px;background-color: ${color[tag]};border-radius: 10px;padding-left: 8px;padding-right: 8px;margin-right: 5px;">${tag}</div>`;
       else tag = "";
       return `<div style="display:flex;margin-top: 10px;">${dot}${tag}
             <div class="KittenNVersion_textWrapper__9XIWE" style="color:#000;font-size:16px;font-style:normal;font-weight:400;line-height:24px;">

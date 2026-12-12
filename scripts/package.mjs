@@ -31,6 +31,9 @@ if (!NO_BUILD) {
     log("build", "构建产物…");
     const r = spawnSync(process.execPath, ["scripts/build.mjs"], { stdio: "inherit", cwd: root });
     if (r.status !== 0) fail("构建失败，已中止打包");
+    // 把压缩版 CUELoader 合成进 smali（注入内容随包走，不再依赖云端）
+    const g = spawnSync(process.execPath, ["scripts/gen-inject-smali.mjs"], { stdio: "inherit", cwd: root });
+    if (g.status !== 0) fail("生成注入 smali 失败，已中止打包");
 }
 
 // ---------- 1. 版本号 yyMMdd.N ----------

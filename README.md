@@ -4,7 +4,7 @@
 
 <!-- [历史版本存档](http://sandpan.hppro1.hpnu.cn/BetterNemo) -->
 
-[文档](https://better-nemo.feishu.cn/wiki/HH4kwHOoJihAVLkEIDacNawKnMf?fromScene=spaceOverview)
+[文档](https://better-nemo.feishu.cn/wiki/HH4kwHOoJihAVLkEIDacNawKnMf)
 
 <!-- [扩展仓库](https://github.com/SandMo/BetterNemo-Extensions) -->
 
@@ -40,7 +40,6 @@ npm run check    # 构建 + 等价校验 + 冒烟（提交前必跑）
 
 ```bash
 npm run package    # 生成 version/快照<yyMMdd.N>升级包.zip 并归档
-npm run player     # 生成 dist/site（落地页 + player/）
 ```
 
 版本号格式 `yyMMdd.N` 自动递增；smali 有改动时自动追加 `classes*.dex`（需可用的 smali.jar）。
