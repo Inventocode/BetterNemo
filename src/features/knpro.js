@@ -1,109 +1,127 @@
 import { SCRIPT_NAME } from "../core/env.js";
 import { kn, webpackReq } from "../core/store.js";
 import { log, isPlayer, isPC, storage, getElement, getBlockly, getWorkspace, getBlockDefine } from "../core/utils.js";
+import { scanCachedModules, probeFactories } from "../core/probe.js";
 import { knNewToast } from "../ui/toast.js";
 import { processResponseText } from "./workdata.js";
+import { openBlockSearch } from "./block-search.js";
+
+// 兜底探测时用于静态过滤工厂源码的标记：只有源码里出现这些标记的模块才会被实例化
+const KN_PROBE_MARKERS = ["getStageTarget", "DialogApi", "addError", "BlockParser", "jsonFetch"];
+// 等待宿主把目标模块自然实例化的预算（40 × 100ms = 4s），等满仍缺才兜底探测
+const KN_PROBE_TRIES = 40;
+const KN_PROBE_INTERVAL = 100;
+// 版本号在宿主源码里是 `1.x.y` 字面量，用它过滤，避免为了找版本号执行全部模块工厂
+const VERSION_IN_SOURCE = /["']1\.\d{1,3}\.\d{1,3}["']/;
+
+/** 模块 exports 可能是对象，也可能是函数（挂载了属性） */
+const isModuleExports = value => value !== null && (typeof value === "object" || typeof value === "function");
+
+/** 从模块 exports 里读 KittenN 版本号 */
+function readVersion(exportsValue) {
+    if (!isModuleExports(exportsValue)) return undefined;
+    const versionStr = exportsValue.i || exportsValue.i8;
+    return typeof versionStr === "string" && versionStr.startsWith("1.") ? versionStr : undefined;
+}
 
     // ==================== KittenN Pro ====================
     async function knPro() {
-        for (const id of Object.keys(webpackReq.m)) {
-            // StageUtils
-            try {
-                const cacheEntry = webpackReq(id);
-                if (cacheEntry.getStageTarget) {
-                    kn.stageUtils = {};
-                    Object.assign(kn.stageUtils, cacheEntry);
-                }
-            } catch (e) {}
-            if (isPlayer()) {
-            } else {
-                // 弹窗对象
-                try {
-                    const cacheEntry = webpackReq(id);
-                    if (cacheEntry.DialogApi) {
-                        Object.assign(kn, cacheEntry);
-                    }
-                } catch (e) {}
-                // 控制台对象
-                try {
-                    const cacheEntry = webpackReq(id);
-                    // Object.keys(cacheEntry)
-                    for (const key of ["x"]) {
-                        try {
-                            if (cacheEntry[key].instance.addError) {
-                                kn.ErrorCollector = cacheEntry[key].instance;
-                                // kn.ErrorCollector.addError({
-                                //     id: Blockly.mainWorkspace.get_all_blocks()[0],
-                                //     type: "warning",
-                                //     visible: true,
-                                //     color: "",
-                                //     entityId: "700824a5-44a8-4d03-a7e8-aa95d87e9b2a",
-                                //     entityName: "背景",
-                                //     entityUlr: "https://creation.bcmcdn.com/neko/assets/image/img_stage_defult_portrait.png",
-                                //     screenId: "700824a5-44a8-4d03-a7e8-aa95d87e9b2a",
-                                //     screenName: "屏幕1",
-                                //     description: "是的，这是自定义输出",
-                                //     blinkErrorTitle: "控制台提示",
-                                //     blinkErrorText: '"已执行"',
-                                //     currentFrame: {
-                                //         proc_id: "__main__",
-                                //         proc_call_bid: "",
-                                //         proc_parameters: {},
-                                //     },
-                                // });
-                            }
-                        } catch (e) {}
-                    }
-                } catch (e) {}
-                // 文字解析器
-                try {
-                    const cacheEntry = webpackReq(id);
-                    if (cacheEntry.BlockParser) {
-                        log("?????", id, webpackReq(id));
-                        const BlockParser = cacheEntry.BlockParser;
-                        cacheEntry.BlockParser = function () {
-                            const blockParser = BlockParser.apply(arguments);
-                            log("BlockParser", blockParser);
-                            return blockParser;
-                        };
-                        log("ok");
-                        Object.assign(kn, cacheEntry);
-                    }
-                } catch (e) {
-                    log(e);
-                }
-                function hijackFunc(fn, callback) {
-                    return function (...args) {
-                        const context = this;
-                        const getResult = () => fn.apply(context, args);
-                        return callback.call(context, args, getResult);
-                    };
-                }
-                // 移动端SDK劫持
-                if (!isPC()) {
-                    try {
-                        const cacheEntry = webpackReq(id);
-                        if (cacheEntry.$.sdk) {
-                            const sdk = cacheEntry.$.sdk;
-                            log("sdk", sdk, id);
-                            // 作品加载
-                            sdk.network.jsonFetch = hijackFunc(sdk.network.jsonFetch, (args, getr) => {
-                                const r = getr();
-                                const options = args[0];
-                                if (options && typeof options.url === "string" && options.url.endsWith(".bcmkn"))
-                                    return new Promise((resolve, reject) => {
-                                        r.then(data => {
-                                            log("jsonFetch", options, data);
-                                            if (data.body.status === 200) processResponseText(data.body.body);
-                                            resolve(data);
-                                        }).catch(reject);
-                                    });
-                                return r;
-                            });
-                        }
-                    } catch (e) {}
-                }
+        // 宿主模块探测：优先只读已实例化的模块，必要时才按源码标记兜底。
+        // 绝不遍历执行 webpackReq.m 里的全部工厂 —— 那会把背包、画板等尚未加载的
+        // React 面板提前实例化，循环依赖被错误截断后宿主渲染抛 React error #130。
+        const found = { stageUtils: false, dialog: false, errorCollector: false, blockParser: false, sdk: false };
+        const collected = () => {
+            if (!found.stageUtils) return false;
+            if (isPlayer()) return true;
+            if (!found.dialog || !found.errorCollector || !found.blockParser) return false;
+            return isPC() || found.sdk;
+        };
+        function hijackFunc(fn, callback) {
+            return function (...args) {
+                const context = this;
+                const getResult = () => fn.apply(context, args);
+                return callback.call(context, args, getResult);
+            };
+        }
+        const visitModule = (exportsValue, id) => {
+            if (!isModuleExports(exportsValue)) return false;
+            // StageUtils：角色 / 舞台对象
+            if (!found.stageUtils && typeof exportsValue.getStageTarget === "function") {
+                kn.stageUtils = {};
+                Object.assign(kn.stageUtils, exportsValue);
+                found.stageUtils = true;
+                log("StageUtils module id", id);
             }
+            if (isPlayer()) return collected();
+            // 弹窗对象
+            if (!found.dialog && exportsValue.DialogApi) {
+                Object.assign(kn, exportsValue);
+                found.dialog = true;
+            }
+            // 控制台对象
+            if (!found.errorCollector) {
+                try {
+                    if (exportsValue.x.instance.addError) {
+                        kn.ErrorCollector = exportsValue.x.instance;
+                        found.errorCollector = true;
+                    }
+                } catch (e) {}
+            }
+            // 文字解析器
+            if (!found.blockParser && exportsValue.BlockParser) {
+                const BlockParser = exportsValue.BlockParser;
+                exportsValue.BlockParser = function () {
+                    const blockParser = BlockParser.apply(arguments);
+                    log("BlockParser", blockParser);
+                    return blockParser;
+                };
+                found.blockParser = true;
+                Object.assign(kn, exportsValue);
+            }
+            // 移动端SDK劫持
+            if (!isPC() && !found.sdk) {
+                try {
+                    if (exportsValue.$.sdk) {
+                        const sdk = exportsValue.$.sdk;
+                        log("sdk", sdk, id);
+                        // 作品加载
+                        sdk.network.jsonFetch = hijackFunc(sdk.network.jsonFetch, (args, getr) => {
+                            const r = getr();
+                            const options = args[0];
+                            if (options && typeof options.url === "string" && options.url.endsWith(".bcmkn"))
+                                return new Promise((resolve, reject) => {
+                                    r.then(data => {
+                                        log("jsonFetch", options, data);
+                                        if (data.body.status === 200) processResponseText(data.body.body);
+                                        resolve(data);
+                                    }).catch(reject);
+                                });
+                            return r;
+                        });
+                        found.sdk = true;
+                    }
+                } catch (e) {}
+            }
+            return collected();
+        };
+
+        // 1) 只读扫描已实例化模块：零副作用，宿主启动后通常这一步就够了
+        scanCachedModules(webpackReq, visitModule);
+        // 2) 目标模块会随宿主启动陆续实例化，边等边扫；
+        //    等满预算仍缺才兜底探测，且只执行源码里带上述标记的少数模块
+        if (!collected()) {
+            (async () => {
+                for (let i = 0; i < KN_PROBE_TRIES && !collected(); i++) {
+                    await new Promise(resolve => setTimeout(resolve, KN_PROBE_INTERVAL));
+                    scanCachedModules(webpackReq, visitModule);
+                }
+                if (collected()) return;
+                probeFactories(webpackReq, {
+                    sourceMatch: source => KN_PROBE_MARKERS.some(marker => source.includes(marker)),
+                    visit: visitModule,
+                });
+                log("KN 宿主对象补齐情况", found);
+            })();
         }
         if (isPlayer()) {
         } else {
@@ -171,21 +189,17 @@ import { processResponseText } from "./workdata.js";
                         });
                     }
                 }
-                for (const id of Object.keys(webpackReq.m)) {
-                    try {
-                        const cacheEntry = webpackReq(id);
-                        const versionStr = cacheEntry.i || cacheEntry.i8;
-                        if (versionStr)
-                            if (versionStr.startsWith("1.")) {
-                                checkKnUpdate(versionStr);
-                                (async () => {
-                                    while ((await getElement("#init-loading")).style.display !== "none") await new Promise(resolve => requestAnimationFrame(resolve));
-                                    log("KittenN Version", versionStr);
-                                    knNewToast("当前 KittenN 版本：" + versionStr, "icn_success", 5000);
-                                })();
-                            }
-                    } catch (e) {}
-                }
+                // 版本号：等宿主启动完成后再读，此时能直接在已实例化模块里找到；
+                // 找不到才兜底探测源码里带 `1.x.y` 字面量的少数模块
+                const loading = await getElement("#init-loading");
+                while (loading.style.display !== "none") await new Promise(resolve => requestAnimationFrame(resolve));
+                const versionStr =
+                    scanCachedModules(webpackReq, readVersion) ||
+                    probeFactories(webpackReq, { sourceMatch: source => VERSION_IN_SOURCE.test(source), visit: readVersion });
+                if (!versionStr) return;
+                checkKnUpdate(versionStr);
+                log("KittenN Version", versionStr);
+                knNewToast("当前 KittenN 版本：" + versionStr, "icn_success", 5000);
             })();
             // 优化 - 强力删除所有积木
             (async () => {
@@ -314,217 +328,16 @@ import { processResponseText } from "./workdata.js";
                 }
                 enableCatBlock();
             })();
-            // 工具 - 快速添加积木
+            // 工具 - 快速添加积木（Shift + 点击画板打开搜索面板，支持拼音）
             (async () => {
-                const Blockly = await getBlockly();
                 const workspace = await getWorkspace();
                 const target = workspace.get_canvas().parentNode;
-                let floatingList = null;
-                function screenToWorkspace(screenX, screenY, workspace) {
-                    const svgRect = workspace.get_parent_svg().getBoundingClientRect();
-                    const canvasX = screenX - svgRect.left;
-                    const canvasY = screenY - svgRect.top;
-                    const scale = workspace.scale;
-                    return {
-                        x: canvasX / scale - workspace.scroll_xy[0],
-                        y: canvasY / scale - workspace.scroll_xy[1],
-                    };
-                }
-                async function showFloatingSearch(clientX, clientY) {
-                    if (floatingList) {
-                        floatingList.remove();
-                        floatingList = null;
-                    }
-                    const container = document.createElement("div");
-                    container.className = "floating-block-search";
-                    Object.assign(container.style, {
-                        position: "fixed",
-                        left: clientX + "px",
-                        top: clientY + "px",
-                        zIndex: "10000",
-                        background: "white",
-                        border: "1px solid #ccc",
-                        borderRadius: "6px",
-                        boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                        width: "220px",
-                        fontFamily: "sans-serif",
-                        fontSize: "14px",
-                        overflow: "hidden",
-                    });
-                    const input = document.createElement("input");
-                    input.type = "text";
-                    input.placeholder = "搜索积木块...";
-                    Object.assign(input.style, {
-                        width: "100%",
-                        boxSizing: "border-box",
-                        border: "none",
-                        outline: "none",
-                        padding: "8px 12px",
-                        fontSize: "inherit",
-                        borderBottom: "1px solid #eee",
-                    });
-                    container.appendChild(input);
-
-                    // 搜索结果列表
-                    const list = document.createElement("ul");
-                    Object.assign(list.style, {
-                        listStyle: "none",
-                        margin: "0",
-                        padding: "4px 0",
-                        maxHeight: "200px",
-                        overflowY: "auto",
-                    });
-                    container.appendChild(list);
-
-                    // 当前高亮索引
-                    let highlightedIndex = -1;
-
-                    // 渲染列表项
-                    async function renderList(filterText = "") {
-                        list.innerHTML = "";
-                        const lowerFilter = filterText.toLowerCase();
-                        const filtered = Object.keys(Blockly.Blocks)
-                            .map(type => {
-                                const block = getBlockDefine(type);
-                                let label = block.message0;
-                                if (label.startsWith("%{BKY_")) {
-                                    label = label.slice(6, block.message0.length - 1);
-                                    label = Blockly.Msg[label] || label;
-                                }
-                                return {
-                                    label,
-                                    type,
-                                };
-                            })
-                            .filter(b => b.label.toLowerCase().includes(lowerFilter) || b.type.toLowerCase().includes(lowerFilter));
-
-                        if (filtered.length === 0) {
-                            const empty = document.createElement("li");
-                            empty.textContent = "无匹配积木";
-                            Object.assign(empty.style, {
-                                padding: "8px 12px",
-                                color: "#999",
-                                fontStyle: "italic",
-                            });
-                            list.appendChild(empty);
-                            highlightedIndex = -1;
-                            return;
-                        }
-
-                        filtered.forEach((block, idx) => {
-                            const li = document.createElement("li");
-                            li.textContent = block.label;
-                            li.dataset.type = block.type;
-                            li.dataset.index = idx;
-                            Object.assign(li.style, {
-                                padding: "6px 12px",
-                                cursor: "pointer",
-                                transition: "background 0.1s",
-                                background: idx === highlightedIndex ? "#e0f0ff" : "transparent",
-                            });
-                            li.addEventListener("mouseenter", () => {
-                                highlightedIndex = idx;
-                                updateHighlight();
-                            });
-                            li.addEventListener("mousedown", e => {
-                                e.preventDefault(); // 防止输入框失去焦点
-                                selectBlock(block.type);
-                            });
-                            list.appendChild(li);
-                        });
-                    }
-
-                    // 更新高亮
-                    function updateHighlight() {
-                        const items = list.querySelectorAll("li[data-type]");
-                        items.forEach((li, idx) => {
-                            li.style.background = idx === highlightedIndex ? "#e0f0ff" : "transparent";
-                        });
-                        // 滚动到可见
-                        const active = list.querySelector(`li[data-index="${highlightedIndex}"]`);
-                        if (active) {
-                            active.scrollIntoView({ block: "nearest" });
-                        }
-                    }
-
-                    // 选中某个块，生成并关闭悬浮框
-                    function selectBlock(type) {
-                        // 生成块的工作区坐标（使用弹出时的屏幕坐标）
-                        const pos = screenToWorkspace(parseInt(container.style.left), parseInt(container.style.top), workspace);
-                        const block = workspace.new_block(type);
-                        block.init_svg();
-                        block.move_by([pos.x, pos.y]);
-                        block.render();
-                        // 关闭悬浮框
-                        container.remove();
-                        floatingList = null;
-                    }
-
-                    // 输入过滤
-                    input.addEventListener("input", async () => {
-                        highlightedIndex = 0; // 重新搜索时高亮第一个
-                        await renderList(input.value);
-                    });
-
-                    // 键盘事件
-                    container.addEventListener("keydown", e => {
-                        const items = list.querySelectorAll("li[data-type]");
-                        if (e.key === "ArrowDown") {
-                            e.preventDefault();
-                            if (items.length > 0) {
-                                highlightedIndex = Math.min(highlightedIndex + 1, items.length - 1);
-                                updateHighlight();
-                            }
-                        } else if (e.key === "ArrowUp") {
-                            e.preventDefault();
-                            if (items.length > 0) {
-                                highlightedIndex = Math.max(highlightedIndex - 1, 0);
-                                updateHighlight();
-                            }
-                        } else if (e.key === "Enter") {
-                            e.preventDefault();
-                            if (highlightedIndex >= 0 && items.length > 0) {
-                                const type = items[highlightedIndex].dataset.type;
-                                selectBlock(type);
-                            }
-                        } else if (e.key === "Escape") {
-                            container.remove();
-                            floatingList = null;
-                        }
-                    });
-
-                    // 点击容器外部关闭（延迟处理，避免与创建时的 click 冲突）
-                    const closeHandler = e => {
-                        if (!container.contains(e.target)) {
-                            container.remove();
-                            floatingList = null;
-                            document.removeEventListener("mousedown", closeHandler);
-                        }
-                    };
-                    // 延迟绑定，避免当前 shift+click 的 mouseup 立即触发关闭
-                    setTimeout(() => {
-                        document.addEventListener("mousedown", closeHandler);
-                    }, 0);
-
-                    // 挂载到 body
-                    document.body.appendChild(container);
-                    floatingList = container;
-
-                    // 初始渲染（全部显示）
-                    await renderList("");
-                    // 自动聚焦输入框
-                    input.focus();
-                }
-
-                // 绑定 shift+click 事件
-                target.addEventListener("click", function (event) {
-                    if (event.shiftKey) {
-                        // 阻止默认行为（避免 Blockly 自身也可能处理 click）
-                        event.preventDefault();
-                        event.stopPropagation();
-                        console.log("Shift + 点击触发悬浮搜索");
-                        showFloatingSearch(event.clientX, event.clientY);
-                    }
+                target.addEventListener("click", event => {
+                    if (!event.shiftKey) return;
+                    // 阻止默认行为，避免 Blockly 自己再处理一次 click
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openBlockSearch(workspace, event.clientX, event.clientY);
                 });
             })();
         }
