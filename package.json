@@ -9,7 +9,6 @@
     "dev": "node scripts/build.mjs --watch --sync",
     "sync": "node scripts/build.mjs --sync",
     "sync:player": "node scripts/build.mjs && node scripts/sync-player.mjs",
-    "sync:player:commit": "node scripts/build.mjs && node scripts/sync-player.mjs --commit",
     "check:player": "node scripts/sync-player.mjs --check",
     "verify": "node scripts/verify.mjs",
     "verify:bn": "node scripts/verify-bn.mjs",

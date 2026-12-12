@@ -164,18 +164,27 @@ npm run player           # 构建 dist/site（落地页 + player/）
 
 APK 里的 `BnCloudInject` 用**固定 URL** 注入 `https://cue-p.pages.dev/cuel.min.js`，
 所以 `dist/CUELoader.user.min.js` 必须被推送到另一个仓库 `CUE-Player`
-（GitHub → Cloudflare Pages）。两条命令：
+（GitHub → Cloudflare Pages）。发版就一条命令：构建 → 拷贝 → 写指纹 → commit → push：
 
 ```bash
-npm run sync:player          # 构建 + 拷贝到 ../CUE-Player/cuel.min.js + 写 cuel.version.json
-npm run sync:player:commit   # 同上，并在 CUE-Player 里自动 commit（push 仍手动）
+npm run sync:player          # 一条命令发版；push 会触发 Pages 自动部署
 npm run check:player         # 只比对，CUE-Player 落后则退出码 1
 ```
+
+细粒度开关（`node scripts/sync-player.mjs`）：
+
+| 参数 | 作用 |
+| --- | --- |
+| `--no-push` | 只提交，不推（想先本机 / 真机验证） |
+| `--no-commit` | 只拷文件，不动 git |
+| `--check` | 只比对，不写文件 |
+| `--dry-run` | 打印计划，不落盘 |
 
 - 目标目录：`CUE_PLAYER_DIR` 环境变量 → 缺省 `../CUE-Player`。
 - 清单 `cuel.version.json` 存 `sha256 / bytes / syncedAt / sourceCommit`，
   CUE-Player 侧的 `scripts/check-cuel.mjs` 用它校验「线上那份是哪次构建」，CI 会拦漂移。
 - `npm run build` 结束会自动比对一次指纹，落后打警告（找不到 CUE-Player 则静默跳过）。
+- push 前会检查本仓库工作区：有未提交改动时警告——此时 `dist/` 可能含未发布的源码。
 
 ## 代码风格
 
