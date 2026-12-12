@@ -3,6 +3,14 @@
 import { Adapter } from "./base.js";
 import { exts, webpackReq, heart, setWebpackReq, setHeart, kn as knStore } from "../core/store.js";
 import { log, getElement, getWorkspace, addStyle } from "../core/utils.js";
+import { scanCachedModules, probeFactories } from "../core/probe.js";
+
+/** 首次未命中后先等宿主启动一会儿，避免在启动过程中提前实例化模块 */
+const HEART_PROBE_DELAY = 600;
+/** 兜底探测的最小间隔，避免 main 的获取循环每帧都全量扫描工厂源码 */
+const HEART_PROBE_INTERVAL = 500;
+let firstHeartMiss = 0;
+let lastHeartProbe = 0;
 
 export class KnAdapter extends Adapter {
     async getWebpackReq() {
@@ -23,21 +31,41 @@ export class KnAdapter extends Adapter {
     }
 
     async getHeart() {
-        for (const id of Object.keys(webpackReq.m)) {
-            try {
-                const cacheEntry = webpackReq(id);
-                for (const key of ["cG"]) {
-                    try {
-                        if (cacheEntry[key].instance.heart.core) {
-                            log("heart module id", id);
-                            setHeart(cacheEntry[key].instance.heart.core);
-                            return true;
-                        }
-                    } catch (e) {}
-                }
-            } catch (e) {}
+        // 只从 exports 里取 heart，不依赖模块 id
+        const pickHeart = exportsValue => {
+            const isModuleExports = value => value !== null && (typeof value === "object" || typeof value === "function");
+            if (!isModuleExports(exportsValue)) return undefined;
+            const candidates = [exportsValue.cG, exportsValue.heart, exportsValue, exportsValue.default];
+            for (const candidate of candidates) {
+                try {
+                    const core = candidate?.instance?.heart?.core || candidate?.heart?.core;
+                    if (core) return core;
+                } catch (e) {}
+            }
+            return undefined;
+        };
+
+        // 1) 常规路径：只读已实例化的模块，零副作用
+        let core = scanCachedModules(webpackReq, pickHeart);
+        // 2) 兜底：宿主启动过程中 heart 模块会自然实例化，先等一段时间；
+        //    仍取不到才实例化「源码里出现 heart 标记」的少数模块。
+        //    曾经这里遍历 webpackReq.m 执行全部模块工厂，会把背包/画板等面板提前实例化，
+        //    循环依赖被错误截断后宿主渲染抛 React error #130。
+        if (!core) {
+            const now = Date.now();
+            if (!firstHeartMiss) firstHeartMiss = now;
+            if (now - firstHeartMiss >= HEART_PROBE_DELAY && now - lastHeartProbe >= HEART_PROBE_INTERVAL) {
+                lastHeartProbe = now;
+                core = probeFactories(webpackReq, {
+                    sourceMatch: source => source.includes("heart.core") || source.includes("heart:"),
+                    visit: pickHeart,
+                });
+            }
         }
-        return false;
+        if (!core) return false;
+        log("heart 已获取");
+        setHeart(core);
+        return true;
     }
 
     async reloadToolbox() {

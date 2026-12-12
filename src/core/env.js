@@ -23,6 +23,7 @@ export const env = (() => {
     } catch (e) {}
     if (location.host.split(".")[0] === ENV.KN && location.pathname.startsWith("/player")) return ENV.KN_PLAYER;
     if (location.hostname === "cue-p.pages.dev") return ENV.KN_PLAYER;
+    if (['neko.codemao.cn', 'kn.nct-test.com'].includes(location.hostname) || location.hostname.endsWith('kn.codemao.cn')) return ENV.KN;
     return location.host.split(".")[0];
 })();
 
