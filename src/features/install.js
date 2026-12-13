@@ -5,6 +5,7 @@ import { injectStyle, kitten3CategoryStyle } from "../ui/styles.js";
 import { knNewToast } from "../ui/toast.js";
 import { adapter } from "../adapters/index.js";
 import { reloadToolbox } from "./toolbox.js";
+import { registerExtBlockText, unregisterExtBlockText } from "./kn/block-text.js";
 
     // ==================== 扩展安装 ====================
     /**
@@ -353,6 +354,7 @@ import { reloadToolbox } from "./toolbox.js";
                     btn.addEventListener("click", function () {
                         Blockly.mainWorkspace.toolbox_.clear_selection();
                         exts[ext.type] = undefined;
+                        unregisterExtBlockText(ext.type);
                         reloadToolbox();
                         knNewToast(`已卸载「${ext.title}」(${ext.type})`, "icn_success", 5000);
                     });
@@ -380,8 +382,9 @@ import { reloadToolbox } from "./toolbox.js";
                                 return generateBlockXml("ext_" + ext.type + "_" + item.block, item.gap);
                             case "event":
                                 // 事件块：生成带有参数占位符的 XML
-                                const params = ext.events.find(e => e.type === item.block).params;
-                                return `<block type="${"ext_" + ext.type + "_" + item.block}">${params.map(({ text, type }) => `<value name="${text}"><block type="__clone__ext_${ext.type}_${item.block}__event_param__${type}"></block></value>`)}</block>`;
+                                // 事件可以没有参数（纯帽子积木），此时工具箱里就是个不带 value 的块
+                                const params = ext.events.find(e => e.type === item.block)?.params || [];
+                                return `<block type="${"ext_" + ext.type + "_" + item.block}">${params.map(({ text, type }) => `<value name="${text}"><block type="__clone__ext_${ext.type}_${item.block}__event_param__${type}"></block></value>`).join("")}</block>`;
                             case "label":
                                 return `<label type="flyout_line" width="234" height="17" text="${item.text}" web-class="${SCRIPT_NAME}_extLabel"/>`;
                             default:
@@ -506,9 +509,16 @@ import { reloadToolbox } from "./toolbox.js";
                     });
             });
             log(ext.type, "installed", ext);
+            // KN：把扩展积木接进「复制所有积木文本 / 粘贴文本为积木」，否则含扩展积木的作品转文本会报未知指令
+            registerExtBlockText(ext);
             knNewToast(`已安装「${ext.title}」(${ext.type})`, "icn_success", 5000);
         } catch (e) {
-            if (env === ENV.KN)
+            // 先落到控制台：宿主弹窗在早期（knPro 还没摸出 DialogApi）可能不可用，
+            // 只靠弹窗会把真正的失败原因一起吞掉。这里只能用 try 外部可见的 fileName，
+            // `ext` 是在 try 里声明的，catch 里引用会再抛一次 ReferenceError。
+            error(`扩展安装失败：${fileName}`, e);
+            // 安装期 knPro 可能还没把 DialogApi 摸出来，兜到 toast，别让报错本身再抛一次
+            if (env === ENV.KN && kn.DialogApi?.openMessage)
                 kn.DialogApi.openMessage([
                     {
                         key: Blockly.utils.gen_uid(),

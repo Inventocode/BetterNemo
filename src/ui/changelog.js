@@ -12,7 +12,9 @@ import { UPDATE_BANNER } from "./assets/update-banner.js";
 import { UPDATE_DIALOG_CLS } from "./styles.js";
 
 /** 当前版本的更新说明（与 storage 里的 UPDATE_DESC 比对，变化时弹一次） */
-export const SCRIPT_UPDATE_DESC = `# 2026.12.12
+export const SCRIPT_UPDATE_DESC = `# 2026.12.13
+修复 [KN] 扩展积木转文本支持
+# 2026.12.12
 修复 [KN] 画板、背包等界面无法打开
 新增 [KN] 移动端适配
 更新 [KN] 积木快速搜索优化

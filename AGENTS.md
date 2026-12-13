@@ -107,7 +107,9 @@ classes*_smali/ other/ res/ icon/   逆向资源与存档（gitignore，勿动�
 - 依赖方向 `core ← adapters ← features/ui`；**`adapters → features` 禁止**（`interceptXhr` 用 ctx 注入规避循环）。
 - **样式一律写在 `src/ui/styles.js`**：所有自绘 UI（积木搜索面板、更新弹窗、扩展信任弹窗、扩展商城、Toast）与宿主补丁（各 adapter 的 `applyFix`）的 CSS 都在这里分块维护，用 `cuel-` 前缀 + `--cuel-*` 变量；模块只调 `ensureStyles("块名")` / `injectStyle(dynamicCss)`，**禁止在业务模块里再写 `addStyle` 拼 CSS 或堆内联 style**。
   唯一例外是 `src/ui/theme.js`（mdui 主题变量，第三方产物）和复刻宿主 DOM 的内联属性（宿主 React style prop 的等价物）。
-- **KN 专属特性放 `src/features/kn/`**（`knpro` / `block-search` / `version-dialog`），只在 `isEnv(ENV.KN, ENV.KN_PLAYER)` 分支里使用；通用能力不要往这个目录里放。
+- **KN 专属特性放 `src/features/kn/`**（`knpro` / `block-search` / `block-text` / `version-dialog`），只在 `isEnv(ENV.KN, ENV.KN_PLAYER)` 分支里使用；通用能力不要往这个目录里放。
+- **KN 文本互转（`features/kn/block-text.js`）**：宿主「复制所有积木文本 / 粘贴文本为积木」由两个懒创建的单例承担（`blockGenerater` 管文本→积木、`blockParser` 管积木→文本），各自持一份 `configOptions`（`blocksOptions` 关键字→`{type,args}`、`chineseNameDict` type→关键字），里面只有内置积木。扩展安装时按 `message0`/`args0` 生成等价条目注入这两个单例，卸载时撤掉。
+  改动注意四点：① 两个单例在构造时各把传入配置包成 `new ly(cfg)` 的**私有副本、之后只读**（宿主每次转文本只把 `getBcmTranslatorConfigOptions()` 重新并进 BlockGenerater，BlockParser 再无合并机会），所以必须在单例的 `parse` / `generateBlockJsons` 上挂钩子，在**读配置那一刻**补登记，不能只在安装时改一次；② 关键字是 `扩展type_静态文字`（改 `message0` 静态文字 = 旧文本贴不回来）；③ 事件积木**不要**加进 `topBlocks`（宿主会把它的 `next` 折进不存在的 DO 语句槽，整段积木体会丢）；④ 探测宿主单例只能走 `scanCachedModules` / `probeFactories`，禁止全量遍历。
 - **宿主 webpack 模块探测一律走 `src/core/probe.js`**：`scanCachedModules` 只读 `req.c`（零副作用，常规路径）；`probeFactories` 先用工厂源码静态过滤、只实例化命中的极少数模块，作为兜底。
   **禁止 `for (const id of Object.keys(webpackReq.m)) webpackReq(id)` 这类全量遍历**：它会把背包、画板等尚未加载的 React 面板按 id 顺序提前实例化，循环依赖在那一刻被错误截断后，面板作用域里捕获到的组件永久是 `undefined`，宿主渲染即抛 React error #130。
   兜底探测命中后**不要清理 `webpackReq.c`**：heart / DialogApi 这类宿主单例会因宿主重新执行工厂而变成第二个实例，钩子挂到孤儿对象上。`npm run test:probe` 用循环依赖模型守着这两条底线。
@@ -142,6 +144,7 @@ npm run check        # build + verify + verify:bn + smoke，提交前必跑
 | `npm run smoke` | mock DOM 下加载 CUELoader 产物，验证加载期无异常 |
 | `npm run test:probe` | 用循环依赖模型验证模块探测不执行无关工厂、不污染 `webpackReq.c` |
 | `npm run test:block-search` | 快速添加积木的搜索：中文 / 类型 / 全拼 / 缩写 / 多音字 |
+| `npm run test:block-text` | 文本互转的配置生成：关键字 / 参数 / 下拉表 / 去重 / 转义 |
 
 > 两个 verify 的基线固定为 `scripts/lib/baseline.mjs` 中的 `PRE_REFACTOR_REF`（重构前最后一个手写单体提交），因此**可长期复跑**；不会因为后续提交而漂移成「自己比自己」。可用 `--ref=<commit>` / `--baseline=<file>` 覆盖。
 
