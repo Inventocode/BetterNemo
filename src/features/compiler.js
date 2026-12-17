@@ -123,6 +123,13 @@ function injectStatementCallbacks(paramsResult, ast, names) {
     const children = Array.isArray(ast.child_block) ? ast.child_block : [];
     const extra = [];
 
+    // KN 的 get_step_args 带 runtime_manager（X.AG）；Nemo 老版本没有该字段。
+    // 扩展函数返回 Promise 时，宿主会在 await 期间置 running_interpreter_was_blocked，
+    // 用户在 await 后调用 DO() 时如果仍看到该标记，子语句里每个 domain block 后的
+    // after_potential_blocker 都会误判为需要挂起而提前 return。执行回调期间先清掉
+    // 进入前的旧标记，子语句自己触发 wait/异步时重新置位，finally 再还原。
+    const runtimeManagerExpr = this.keyword && this.keyword.runtime_manager;
+
     names.forEach((name, index) => {
         const key = JSON.stringify(String(name));
         const child = children[index];
@@ -139,24 +146,293 @@ function injectStatementCallbacks(paramsResult, ast, names) {
         const body = this.compile_statement(child);
         const reset = this.state.create_yield_reset_point();
         const close = this.state.pop_yield_level(child);
+        const inner = [open, body ? body.statements : "", reset, close];
 
-        extra.push([
-            paramsExpr,
-            "[",
-            key,
-            "] = function () {",
-            open,
-            body ? body.statements : "",
-            reset,
-            close,
-            "};",
-        ]);
+        if (runtimeManagerExpr) {
+            extra.push([
+                paramsExpr,
+                "[",
+                key,
+                "] = function () {",
+                "var _rm = ",
+                runtimeManagerExpr,
+                ";",
+                "var _wasBlocked = _rm && _rm.running_interpreter_was_blocked;",
+                "if (_wasBlocked) _rm.running_interpreter_was_blocked = false;",
+                "try {",
+                inner,
+                "} finally {",
+                "if (_wasBlocked) _rm.running_interpreter_was_blocked = true;",
+                "}",
+                "};",
+            ]);
+        } else {
+            extra.push([paramsExpr, "[", key, "] = function () {", inner, "};"]);
+        }
     });
 
     if (extra.length) {
         if (!Array.isArray(paramsResult.statements)) paramsResult.statements = [];
         paramsResult.statements.push(extra);
     }
+}
+
+// ==================== 调试解释器（点击积木直接调试） ====================
+//
+// KN 直接点击积木调试时 `user_debug_mode=true`，RuntimeManager 会改用
+// `run_mgr.drf`（DebugRunnerFactory）创建 AST 解释器 DebugRunner，不走 OptiCompiler。
+// 这条路径的 domain block 同样只遍历 ast.params，不处理 input_statement 的
+// child_block。这里给 DebugRunner 的 domain_functions 包一层，在调用扩展函数前
+// 把语句槽回调塞进 args，并用嵌套驱动 step_eval_dispatch 同步执行子语句链。
+
+/**
+ * 在 DebugRunner 里同步执行一个语句槽的子积木链。
+ * @param {any} runner DebugRunner 实例
+ * @param {any} parentBlock 拥有该语句槽的扩展积木 AST
+ * @param {any} childBlock 语句槽第一块积木 AST
+ * @param {any} baseFrame 调用时解释器的当前帧（异步回调时可能已切换帧）
+ * @returns {boolean} 子语句链是否完整跑完（遇挂起/异常返回 false）
+ */
+function runDebugChild(runner, parentBlock, childBlock, baseFrame) {
+    if (!runner || !childBlock || typeof runner.step_eval_dispatch !== "function") return false;
+    const frame = baseFrame || runner.current_frame;
+    const state = runner.program_state;
+    if (!frame || !state || !frame.dynamic_data) return false;
+
+    const savedFrame = runner.current_frame;
+    const savedBlock = runner.current_block;
+    const savedFrameBlock = frame.current_block;
+    const savedState = {
+        procStackChanged: state.proc_stack_changed,
+        hasExpression: state.has_expression_return_value,
+        expression: state.expression_return_value,
+        procHasReturn: state.proc_has_return_value,
+        procReturn: state.proc_return_value,
+    };
+    const savedNProcCalls = runner.n_procedure_calls;
+    const savedNWarp = runner.n_warp_iterations;
+    const baseStackLen = Array.isArray(state.proc_stack) ? state.proc_stack.length : 0;
+    const runMgr = runner.run_mgr;
+    const wasBlocked = !!(runMgr && runMgr.running_interpreter_was_blocked);
+
+    try {
+        if (wasBlocked) runMgr.running_interpreter_was_blocked = false;
+        if (typeof runner.reset_subtree_state === "function") {
+            try {
+                runner.reset_subtree_state(childBlock);
+            } catch (_) {}
+        }
+
+        runner.current_frame = frame;
+        runner.current_block = childBlock;
+        frame.current_block = childBlock;
+        state.proc_stack_changed = false;
+        state.has_expression_return_value = false;
+        state.expression_return_value = undefined;
+
+        let completed = false;
+        let yielded = false;
+        let guard = 0;
+
+        while (!yielded) {
+            if (++guard > 1000000) break;
+
+            if (state.proc_stack_changed) {
+                state.proc_stack_changed = false;
+                const topFrame = runner.get_stack_frame();
+                runner.current_frame = topFrame;
+                runner.current_block = topFrame.current_block;
+                if (topFrame === frame && runner.current_block === parentBlock) {
+                    completed = true;
+                    break;
+                }
+                const maxCalls = runner.max_procedure_calls_per_interpreter_step;
+                if (maxCalls != undefined && runner.n_procedure_calls > maxCalls) {
+                    yielded = true;
+                    break;
+                }
+            }
+
+            if (runner.current_frame === frame && runner.current_block === parentBlock) {
+                completed = true;
+                break;
+            }
+
+            const block = runner.current_block;
+            if (!block) break;
+
+            const res = runner.step_eval_dispatch();
+            // 0 Break / 1 Done / 2 Yield / 3 Finish，4-9 带 kind 的对象
+            if (res === 2 || res === 3) {
+                yielded = true;
+                break;
+            }
+            if (res === 0) {
+                const util = runner.util || {};
+                const loopBlock = util.block?.get_first_ancestor_satisfying?.(
+                    block,
+                    util.block?.is?.loop_block,
+                );
+                if (!loopBlock) break;
+                const cache = runner.current_frame.dynamic_data?.[loopBlock.id]?.break_cache;
+                if (cache) {
+                    runner.current_frame.n_warp_parents = cache.n_warp_parents;
+                    runner.current_frame.target_entity_id = cache.target_entity_id;
+                }
+                runner.reset_subtree_state(loopBlock);
+                runner.current_block = loopBlock;
+                runner.current_frame.current_block = loopBlock;
+                continue;
+            }
+            if (!res || typeof res !== "object") break;
+
+            switch (res.kind) {
+                case 4: // EvalArg
+                case 5: // EvalChild
+                case 6: // EvalWarp
+                case 7: // EvalTell
+                    runner.current_frame.current_block = res.block;
+                    runner.current_block = res.block;
+                    break;
+                case 8: // ProcedureCall
+                    runner.push_onto_proc_stack(
+                        res.proc_id,
+                        res.parameters,
+                        runner.current_frame.target_entity_id,
+                        runner.current_block.id,
+                    );
+                    break;
+                case 9: // ProcedureReturn
+                    if (runner.current_frame === frame || state.proc_stack.length <= baseStackLen) {
+                        yielded = true;
+                        break;
+                    }
+                    state.proc_stack.pop();
+                    if (res.has_return_value) {
+                        state.proc_has_return_value = true;
+                        state.proc_return_value = res.return_value;
+                    } else {
+                        state.proc_has_return_value = false;
+                        state.proc_return_value = undefined;
+                    }
+                    state.proc_stack_changed = true;
+                    break;
+                case 1: { // Done
+                    const current = runner.current_block;
+                    if (res.has_value) {
+                        state.expression_return_value = res.value;
+                        state.has_expression_return_value = true;
+                    }
+                    runner.current_frame.dynamic_data[current.id] = {};
+                    const mustYield = !res.never_needs_to_yield && runner.must_yield();
+                    const next = runner.next_block();
+                    if (!next) {
+                        if (runner.current_frame !== frame && state.proc_stack.length > baseStackLen) {
+                            state.proc_stack.pop();
+                            state.proc_stack_changed = true;
+                            break;
+                        }
+                        completed = true;
+                        yielded = true;
+                        break;
+                    }
+                    runner.current_frame.current_block = next;
+                    runner.current_block = next;
+                    if (mustYield) yielded = true;
+                    break;
+                }
+                default:
+                    yielded = true;
+                    break;
+            }
+        }
+        return completed;
+    } finally {
+        if (wasBlocked && runMgr) runMgr.running_interpreter_was_blocked = true;
+        if (Array.isArray(state.proc_stack) && state.proc_stack.length > baseStackLen) {
+            state.proc_stack.length = baseStackLen;
+        }
+        state.proc_stack_changed = savedState.procStackChanged;
+        state.has_expression_return_value = savedState.hasExpression;
+        state.expression_return_value = savedState.expression;
+        state.proc_has_return_value = savedState.procHasReturn;
+        state.proc_return_value = savedState.procReturn;
+        runner.n_procedure_calls = savedNProcCalls;
+        runner.n_warp_iterations = savedNWarp;
+        runner.current_frame = savedFrame;
+        runner.current_block = savedBlock;
+        frame.current_block = savedFrameBlock;
+    }
+}
+
+/**
+ * 给 DebugRunner 实例的 domain_functions 包一层，在调用扩展 domain function
+ * 之前把语句槽回调挂进 params。
+ * @param {any} runner DebugRunner 实例
+ * @returns {any} 原 runner
+ */
+function wrapDebugRunner(runner) {
+    if (!runner || runner.__cueExtStatementDebugWrapped) return runner;
+    runner.__cueExtStatementDebugWrapped = true;
+    const raw = runner.domain_functions;
+    if (!raw || typeof raw !== "object") return runner;
+
+    const wrapped = {};
+    for (const type of Object.keys(raw)) {
+        const fn = raw[type];
+        if (typeof fn !== "function") {
+            wrapped[type] = fn;
+            continue;
+        }
+        wrapped[type] = function (params, ...rest) {
+            const block = runner.current_block;
+            if (params && typeof params === "object" && block) {
+                const names = statementNamesForAst(block);
+                if (names && names.length) {
+                    const children = Array.isArray(block.child_block) ? block.child_block : [];
+                    const frame = runner.current_frame;
+                    names.forEach((name, index) => {
+                        const child = children[index];
+                        if (!child) {
+                            params[name] = function () {};
+                            return;
+                        }
+                        params[name] = function () {
+                            return runDebugChild(runner, block, child, frame);
+                        };
+                    });
+                }
+            }
+            return fn.apply(raw, [params, ...rest]);
+        };
+    }
+    runner.domain_functions = wrapped;
+    return runner;
+}
+
+/**
+ * 给 RuntimeManager 的 drf（DebugRunnerFactory）打补丁。
+ * 必须在点击积木（真正创建 DebugRunner）之前安装。
+ * @param {any} runMgr 宿主 RuntimeManager
+ * @returns {boolean} 是否找到并处理了 drf
+ */
+export function installDebugRunnerInjection(runMgr) {
+    const drf = runMgr && runMgr.drf;
+    if (!drf || typeof drf.create !== "function") return false;
+    if (drf.__cueExtStatementDebugInjected) return true;
+    const origCreate = drf.create;
+    drf.create = function (...args) {
+        const runner = origCreate.apply(this, args);
+        try {
+            wrapDebugRunner(runner);
+        } catch (e) {
+            error("扩展语句槽调试解释器注入失败", e);
+        }
+        return runner;
+    };
+    drf.__cueExtStatementDebugInjected = true;
+    log("扩展语句槽调试解释器注入完成");
+    return true;
 }
 
 /**
@@ -167,6 +443,7 @@ function injectStatementCallbacks(paramsResult, ast, names) {
 export function installCompilerInjection(runMgr) {
     const compiler = findOptiCompiler(runMgr);
     if (!compiler) return false;
+    installDebugRunnerInjection(runMgr);
     if (compiler.__cueExtStatementCompilerInjected) return true;
 
     if (

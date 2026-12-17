@@ -14,6 +14,8 @@ import { UPDATE_DIALOG_CLS } from "./styles.js";
 /** 当前版本的更新说明（与 storage 里的 UPDATE_DESC 比对，变化时弹一次） */
 export const SCRIPT_UPDATE_DESC = `
 # 2026.12.17
+新增 [KN] 积木调试扩展积木C口支持
+新增 [KN] 播放器扩展积木C口运行支持
 修复 [KN] 部分C口积木的编译错误
 新增 [KN] 扩展积木C口输入支持
 # 2026.12.13

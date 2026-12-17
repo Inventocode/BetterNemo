@@ -16,6 +16,7 @@ const {
     getStatementInputNames,
     resetExtensionStatements,
     installCompilerInjection,
+    installDebugRunnerInjection,
 } = await import("../src/features/compiler.js");
 
 // 1. 按 args0/args1... 顺序收集 input_statement（忽略其他类型/字段）
@@ -194,4 +195,123 @@ function makeFakeCompiler(calls = []) {
     assert.match(code, /X\.DA\[1\]\["DO"\] = function \(\) \{\};/);
 }
 
-console.log("编译器注入回归测试通过：语句槽登记 / params 回调 / 空槽 / 可重复调用 / orf 回退");
+console.log("编译器注入回归测试通过：语句槽登记 / params 回调 / 空槽 / 可重复调用 / orf 回退 / 异步防挂起 / 调试解释器");
+// 6. runtime_manager 可用时，生成的语句槽回调带 running_interpreter_was_blocked 防误挂起保护
+{
+    resetExtensionStatements();
+    registerExtensionStatements({
+        type: "DEMO",
+        _blocks: [{ type: "ext_DEMO_async", args0: [{ type: "input_statement", name: "DO" }] }],
+    });
+    const compiler = makeFakeCompiler();
+    compiler.keyword = { runtime_manager: "X.AG", dynamic_data: "X.DA", static_data: "X.BC",
+        increment_program_counter: "X.ED", reset_program_counter: "X.EE", program_counter: "X.DB",
+        before_expression: "X.EB", after_potential_blocker: "X.EC", after_iteration: "X.EF",
+        finished: "X.EG", call_domain_function: "X.AB", default_target_entity_id: "X.BA" };
+    installCompilerInjection({ interpreter_factory: { program_cache: { opti_compiler: compiler } } });
+    const ast = {
+        id: "a1",
+        type: "ext_DEMO_async",
+        params: {},
+        child_block: [{ id: "a_child", type: "ext_DEMO_plain", params: {} }],
+    };
+    const code = compiler.compile_domain_functions(ast).pre.flat(Infinity).join("");
+    assert.match(code, /_rm\.running_interpreter_was_blocked = false/);
+    assert.match(code, /finally \{if \(_wasBlocked\) _rm\.running_interpreter_was_blocked = true;\}/);
+}
+
+// 7. 点击积木调试路径：drf.create 产出的 DebugRunner 的 domain_functions 会拿到语句槽回调，
+//    回调能同步执行子语句链；空槽仍是 no-op。
+{
+    resetExtensionStatements();
+    registerExtensionStatements({
+        type: "DEMO",
+        _blocks: [
+            {
+                type: "ext_DEMO_repeat",
+                args0: [
+                    { type: "input_statement", name: "DO" },
+                    { type: "input_statement", name: "AFTER" },
+                ],
+            },
+            { type: "ext_DEMO_log", args0: [{ type: "input_value", name: "text" }] },
+        ],
+    });
+
+    const executed = [];
+    const seen = [];
+    const rawDomainFunctions = {
+        ext_DEMO_repeat(params) {
+            seen.push(typeof params.DO, typeof params.AFTER);
+            assert.equal(typeof params.DO, "function");
+            assert.equal(typeof params.AFTER, "function");
+            assert.equal(params.DO(), true, "子语句链应同步执行完成");
+            params.AFTER();
+            seen.push("done");
+        },
+        ext_DEMO_log() {},
+    };
+
+    const runner = {
+        domain_functions: rawDomainFunctions,
+        current_block: null,
+        current_frame: { dynamic_data: {}, current_block: null, target_entity_id: "entity" },
+        program_state: {
+            proc_stack: [],
+            proc_stack_changed: false,
+            has_expression_return_value: false,
+            expression_return_value: undefined,
+            proc_has_return_value: false,
+            proc_return_value: undefined,
+        },
+        run_mgr: { running_interpreter_was_blocked: false },
+        n_procedure_calls: 0,
+        n_warp_iterations: 0,
+        must_yield: () => false,
+        reset_subtree_state: () => {},
+        get_stack_frame() {
+            return this.current_frame;
+        },
+        next_block() {
+            const block = this.current_block;
+            return block.next_block ?? block.parent_block;
+        },
+        step_eval_dispatch() {
+            const block = this.current_block;
+            if (block.type === "ext_DEMO_log") executed.push(block.params.text);
+            return { kind: 1, has_value: false, value: undefined, never_needs_to_yield: true };
+        },
+    };
+
+    const drf = {
+        create() {
+            runner.current_block = rootBlock;
+            runner.current_frame.current_block = rootBlock;
+            return runner;
+        },
+    };
+    const runMgr = { drf };
+    assert.equal(installDebugRunnerInjection(runMgr), true);
+    assert.equal(installDebugRunnerInjection(runMgr), true, "调试解释器注入应幂等");
+
+    const logs = [
+        { id: "d1", type: "ext_DEMO_log", params: { text: "first" } },
+        { id: "d2", type: "ext_DEMO_log", params: { text: "second" } },
+    ];
+    logs[0].next_block = logs[1];
+    const rootBlock = {
+        id: "r1",
+        type: "ext_DEMO_repeat",
+        params: {},
+        child_block: [logs[0]],
+    };
+    logs[0].parent_block = rootBlock;
+    logs[1].parent_block = rootBlock;
+
+    const instance = runMgr.drf.create({}, {}, {}, "cache", rootBlock, "group", {}, {});
+    instance.domain_functions.ext_DEMO_repeat({});
+    assert.deepEqual(executed, ["first", "second"], "DO() 应把语句槽整条链跑完，重复调用每次从头执行");
+    assert.deepEqual(seen, ["function", "function", "done"]);
+    assert.equal(runner.current_block, rootBlock, "回调结束后恢复外层当前积木");
+    assert.equal(runner.program_state.proc_stack.length, 0);
+}
