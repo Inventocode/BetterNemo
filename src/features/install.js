@@ -6,6 +6,7 @@ import { knNewToast } from "../ui/toast.js";
 import { adapter } from "../adapters/index.js";
 import { reloadToolbox } from "./toolbox.js";
 import { registerExtBlockText, unregisterExtBlockText } from "./kn/block-text.js";
+import { registerExtensionStatements, unregisterExtensionStatements } from "./compiler.js";
 
     // ==================== 扩展安装 ====================
     /**
@@ -355,6 +356,7 @@ import { registerExtBlockText, unregisterExtBlockText } from "./kn/block-text.js
                         Blockly.mainWorkspace.toolbox_.clear_selection();
                         exts[ext.type] = undefined;
                         unregisterExtBlockText(ext.type);
+                        unregisterExtensionStatements(ext.type);
                         reloadToolbox();
                         knNewToast(`已卸载「${ext.title}」(${ext.type})`, "icn_success", 5000);
                     });
@@ -397,6 +399,8 @@ import { registerExtBlockText, unregisterExtBlockText } from "./kn/block-text.js
             if (env === ENV.KITTEN3) injectStyle(kitten3CategoryStyle(ext));
             // 保存扩展类型
             exts[ext.type] = ext;
+            // 登记语句槽名称（编译期把 input_statement 子积木编译成 params[名称]() 回调）
+            registerExtensionStatements(ext);
             // 等待 registry 初始化完成
             while (!heart.registry?.domain_function) await new Promise(resolve => requestAnimationFrame(resolve));
             const registry = heart.registry;

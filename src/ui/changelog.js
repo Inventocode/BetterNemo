@@ -12,7 +12,11 @@ import { UPDATE_BANNER } from "./assets/update-banner.js";
 import { UPDATE_DIALOG_CLS } from "./styles.js";
 
 /** 当前版本的更新说明（与 storage 里的 UPDATE_DESC 比对，变化时弹一次） */
-export const SCRIPT_UPDATE_DESC = `# 2026.12.13
+export const SCRIPT_UPDATE_DESC = `
+# 2026.12.17
+修复 [KN] 部分C口积木的编译错误
+新增 [KN] 扩展积木C口输入支持
+# 2026.12.13
 修复 [KN] 扩展积木转文本支持
 # 2026.12.12
 修复 [KN] 画板、背包等界面无法打开

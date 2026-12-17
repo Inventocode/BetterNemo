@@ -20,9 +20,10 @@
     "test:probe": "node scripts/test-probe.mjs",
     "test:block-search": "node scripts/test-block-search.mjs",
     "test:block-text": "node scripts/test-block-text.mjs",
-    "check": "node scripts/build.mjs && node scripts/verify.mjs && node scripts/verify-bn.mjs && node scripts/smoke.mjs && node scripts/test-probe.mjs && node scripts/test-block-search.mjs && node scripts/test-block-text.mjs",
+    "check": "node scripts/build.mjs && node scripts/verify.mjs && node scripts/verify-bn.mjs && node scripts/smoke.mjs && node scripts/test-probe.mjs && node scripts/test-block-search.mjs && node scripts/test-block-text.mjs && node scripts/test-compiler.mjs",
     "package": "node scripts/package.mjs",
-    "package:ci": "node scripts/package.mjs --yes"
+    "package:ci": "node scripts/package.mjs --yes",
+    "test:compiler": "node scripts/test-compiler.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.24.0"

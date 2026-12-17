@@ -11,6 +11,7 @@ import { knPro } from "./kn/knpro.js";
 import { betterNemo } from "./bn.js";
 import { fixBug } from "./fix.js";
 import { maybeShowUpdateDialog } from "../ui/changelog.js";
+import { installCompilerInjection } from "./compiler.js";
 
 // ==================== 主函数 ====================
 
@@ -49,92 +50,20 @@ async function main() {
     if (isEnv(ENV.BN)) betterNemo();
 
     (async () => {
-        const getCreateFunc = () =>
-            heart?.runtime_manager?.run_mgr?.interpreter_factory?.create;
-        while (!getCreateFunc())
+        while (!heart?.runtime_manager?.run_mgr)
             await new Promise((resolve) => requestAnimationFrame(resolve));
-        const createInterpreter = getCreateFunc();
-        heart.runtime_manager.run_mgr.interpreter_factory.create = function (
-            t,
-            e,
-            i,
-            o,
-            r,
-            n,
-            a,
-            _,
-            c,
-        ) {
-            const interpreter = createInterpreter.apply(this, [
-                t,
-                e,
-                i,
-                o,
-                r,
-                n,
-                a,
-                _,
-                c,
-            ]);
-            const optiCompiler = this.program_cache.opti_compiler;
-            const getStepArgs = interpreter.get_step_args;
-            interpreter.get_step_args = function () {
-                const args = getStepArgs.apply(this, arguments);
-                this.__step_args = args;
-                // log(arguments, "step args", args);
-                return args;
-            };
-            const compileStatement = optiCompiler.compile_statement;
-            optiCompiler.compile_statement = function (ast) {
-                if (!ast) return { statements: "" };
-                if (
-                    ast.type === "ext_DEBUG_func" &&
-                    typeof ast.child_block === "object" &&
-                    ast.child_block[0]
-                ) {
-                    const break_id = this.state.push_breakable();
-                    const push = this.state.push_yield_level(ast);
-                    const r = this.compile_statement(ast.child_block[0]);
-                    const yield_reset = this.state.create_yield_reset_point();
-                    const iter_yield =
-                        this.state.create_iteration_yield_point();
-                    const pop = this.state.pop_yield_level(ast);
-                    this.state.pop_breakable();
-                    const stepArgs = interpreter.__step_args;
-                    window.__cue_func = {
-                        ext_DEBUG_func: (codeBlock) => {
-                            setTimeout(() => {
-                                codeBlock();
-                            }, 10);
-                        }
-                    };
-                    return {
-                        statements: [
-                            "__cue_func.ext_DEBUG_func(()=>{",
-                            push,
-                            r.statements,
-                            yield_reset,
-                            iter_yield,
-                            pop,
-                            "});",
-                        ],
-                    };
-                }
-                const code = compileStatement.apply(this, [ast]);
-                return code;
-            };
-            log("interpreter", interpreter, "optiCompiler", optiCompiler);
-            return interpreter;
-        };
+        const runMgr = heart.runtime_manager.run_mgr;
+        while (!installCompilerInjection(runMgr))
+            await new Promise((resolve) => requestAnimationFrame(resolve));
     })();
 
     (async () => {
         while (!heart.runtime_manager.run_mgr.send_action)
             await new Promise((resolve) => requestAnimationFrame(resolve));
-        const sa = heart.runtime_manager.run_mgr.send_action;
+        const send_action = heart.runtime_manager.run_mgr.send_action;
         heart.runtime_manager.run_mgr.send_action = function () {
-            const result = sa.apply(this, arguments);
-            log(...arguments, "sa", result);
+            const result = send_action.apply(this, arguments);
+            log("send action", ...arguments, "result", result);
             return result;
         };
     })();
