@@ -86,9 +86,9 @@ bn/
     native.js            dsbridge 劫持 + 作品扩展数据注入
 src/                     ② CUELoader 源码
   core/                  env.js / store.js / utils.js / probe.js
-  adapters/              base.js + kitten/kitten4/kn/knPlayer/bn + index.js
+  adapters/              base.js + kitten/kittenPlayer/kitten4/kitten4Player/kn/knPlayer/bn + index.js
   ui/                    styles.js（统一样式表）/ theme.js（mdui 主题）/ toast.js / shop.js / changelog.js / assets/
-  features/              install/import/workdata/toolbox/block-images/block-factory/bn/fix/expose/main
+  features/              install/import/workdata/toolbox/block-images/block-factory/bn/fix/expose/main/turbowarp
   features/kn/           KittenN 专属特性：knpro.js / block-search.js / version-dialog.js
   index.js  meta.txt  vendor/
 scripts/                 构建、校验、打包脚本
@@ -102,11 +102,13 @@ classes*_smali/ other/ res/ icon/   逆向资源与存档（gitignore，勿动�
 
 - 环境差异一律走 `src/adapters/`。**禁止在业务模块写 `switch (env)`**。
 - `Adapter` 接口：`getWebpackReq` / `getHeart` / `reloadToolbox` / `addMenuButton` / `interceptXhr` / `applyFix` / `getStageTarget`。
-- `kitten4` 继承 `kitten`，`knPlayer` 继承 `kn`。
+- `kitten4` 继承 `kitten`，`knPlayer` 继承 `kn`；网页播放器 `kitten-p` / `kitten4-p` 分别继承 `kitten` / `kitten4`。
+- 网页播放器（`player.codemao.cn/old/*` = K3、`/new/*` = K4）没有积木编辑区：`adapter.hasBlockEditor()` 为 `false`，`installExt` 跳过 Blockly 定义与工具箱，只注册 `heart.registry` 的 domain function / action；作品数据以 `.json` 加载（可能 `responseType=json`），由 `workdata.js` 统一拦截。扩展安装后调用 `adapter.onExtInstalled()` 清理旧播放器的程序缓存，避免作品在安装前已被编译成缺失扩展积木。
 - 共享可变状态在 `src/core/store.js`，用 `setWebpackReq` / `setHeart` 赋值（import 绑定不可变）。
 - 依赖方向 `core ← adapters ← features/ui`；**`adapters → features` 禁止**（`interceptXhr` 用 ctx 注入规避循环）。
 - **样式一律写在 `src/ui/styles.js`**：所有自绘 UI（积木搜索面板、更新弹窗、扩展信任弹窗、扩展商城、Toast）与宿主补丁（各 adapter 的 `applyFix`）的 CSS 都在这里分块维护，用 `cuel-` 前缀 + `--cuel-*` 变量；模块只调 `ensureStyles("块名")` / `injectStyle(dynamicCss)`，**禁止在业务模块里再写 `addStyle` 拼 CSS 或堆内联 style**。
   唯一例外是 `src/ui/theme.js`（mdui 主题变量，第三方产物）和复刻宿主 DOM 的内联属性（宿主 React style prop 的等价物）。
+- **TurboWarp 翻译层（`features/turbowarp.js`）**：`installExt` 检测非 CUE 的 TurboWarp 源码后调用 `translateTurboWarp`，在 Scratch 兼容壳里执行源码并读取 `getInfo()`，产出与 `exports.extension` 同构的对象再走统一安装链路。`_sourceCode` 始终保存**原始 TW 源码**（存储/存档不存翻译结果，每次安装重译）。改 `installExt` 入参分支或 TW 积木映射时同步 `scripts/test-turbowarp.mjs`；扩展商城 TurboWarp 源直接抓取 `https://extensions.turbowarp.org/` 页面（CORS 已放开）。
 - **KN 专属特性放 `src/features/kn/`**（`knpro` / `block-search` / `block-text` / `version-dialog`），只在 `isEnv(ENV.KN, ENV.KN_PLAYER)` 分支里使用；通用能力不要往这个目录里放。
 - **KN 文本互转（`features/kn/block-text.js`）**：宿主「复制所有积木文本 / 粘贴文本为积木」由两个懒创建的单例承担（`blockGenerater` 管文本→积木、`blockParser` 管积木→文本），各自持一份 `configOptions`（`blocksOptions` 关键字→`{type,args}`、`chineseNameDict` type→关键字），里面只有内置积木。扩展安装时按 `message0`/`args0` 生成等价条目注入这两个单例，卸载时撤掉。
   改动注意四点：① 两个单例在构造时各把传入配置包成 `new ly(cfg)` 的**私有副本、之后只读**（宿主每次转文本只把 `getBcmTranslatorConfigOptions()` 重新并进 BlockGenerater，BlockParser 再无合并机会），所以必须在单例的 `parse` / `generateBlockJsons` 上挂钩子，在**读配置那一刻**补登记，不能只在安装时改一次；② 关键字是 `扩展type_静态文字`（改 `message0` 静态文字 = 旧文本贴不回来）；③ 事件积木**不要**加进 `topBlocks`（宿主会把它的 `next` 折进不存在的 DO 语句槽，整段积木体会丢）；④ 探测宿主单例只能走 `scanCachedModules` / `probeFactories`，禁止全量遍历。

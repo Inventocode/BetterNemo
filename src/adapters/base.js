@@ -25,6 +25,15 @@ export class Adapter {
     async reloadToolbox() {}
 
     /**
+     * 宿主是否有积木编辑区（Blockly）。网页播放器没有编辑区，
+     * 扩展安装时跳过积木定义与工具箱生成，只保留运行时注册。
+     * @returns {boolean}
+     */
+    hasBlockEditor() {
+        return true;
+    }
+
+    /**
      * 向宿主菜单注入一个按钮。
      * @param {string} text 按钮文字
      * @returns {Promise<Element|undefined>} 按钮元素
@@ -46,6 +55,11 @@ export class Adapter {
      * 应用宿主特定的样式/行为修复。
      */
     applyFix() {}
+
+    /**
+     * 扩展安装完成后的宿主钩子（例如清理已缓存的编译结果，让新注册的扩展积木生效）。
+     */
+    onExtInstalled() {}
 
     /**
      * 获取某个 entity 的舞台目标对象（KN/KN Player）。

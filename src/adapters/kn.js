@@ -1,7 +1,7 @@
 // Kitten N 编辑器适配器（kn.codemao.cn/editor）。
 
 import { Adapter } from "./base.js";
-import { exts, webpackReq, heart, setWebpackReq, setHeart, kn as knStore } from "../core/store.js";
+import { exts, webpackReq, heart, setWebpackReq, setHeart, kn as knStore, isTurboWarpExt } from "../core/store.js";
 import { log, getElement, getWorkspace } from "../core/utils.js";
 import { ensureStyles } from "../ui/styles.js";
 import { scanCachedModules, probeFactories } from "../core/probe.js";
@@ -77,14 +77,18 @@ export class KnAdapter extends Adapter {
             if (!exts[id]?._toolboxXmls) return;
             const iconSize = "36px";
             const blocks = exts[id]?._toolboxXmls;
-            workspace.toolbox_.add(
-                workspace.toolbox_.new_node({
-                    name: "ext_" + id,
-                    color: exts[id]?.color,
-                    icon: { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` },
-                    blocks,
-                }),
-            );
+            const node = {
+                name: "ext_" + id,
+                color: exts[id]?.color,
+                blocks,
+            };
+            if (isTurboWarpExt(id)) {
+                // TurboWarp 扩展：不使用图标，显示扩展名文字
+                node.text = exts[id]?.title;
+            } else {
+                node.icon = { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` };
+            }
+            workspace.toolbox_.add(workspace.toolbox_.new_node(node));
         });
     }
 

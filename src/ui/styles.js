@@ -479,6 +479,18 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     margin-top: 0;
     font-size: 12px;
 }
+/* TurboWarp 扩展分类：不用图标，改为扩展名文字（窄工具栏内折行显示） */
+[id^="ext_TW_"] .blocklyTreeIcon {
+    display: none;
+}
+[id^="ext_TW_"] .blocklyTreeLabel {
+    font-size: 10px;
+    line-height: 1.15;
+    text-align: center;
+    word-break: break-all;
+    max-height: 44px;
+    overflow: hidden;
+}
 `;
 
 const CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, toast, fixes };

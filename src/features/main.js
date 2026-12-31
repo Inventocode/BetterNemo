@@ -20,6 +20,8 @@ import { installCompilerInjection } from "./compiler.js";
  * 按顺序获取依赖、安装示例扩展、启动工具箱刷新
  */
 async function main() {
+    // 尽早劫持 XHR：播放器在页面启动阶段就会请求作品数据，必须赶在请求响应前挂好
+    hijackXhrReq();
     if (!isEnv(ENV.BN)) {
         log("获取 webpack require...");
         // 获取 webpack require
@@ -42,26 +44,30 @@ async function main() {
     // 暴露 heart 到全局
     window.heart = heart;
 
-    heart.event_bus.error.all.immediate.sub((e) => {
+    // 部分宿主（网页播放器）的 event_bus.error 没有 all.immediate 订阅接口，存在才挂
+    heart.event_bus?.error?.all?.immediate?.sub?.((e) => {
         // knNewToast(e.error.stack, "icn_error");
-        error(e.error.stack);
+        error(e.error?.stack);
     });
 
     if (isEnv(ENV.BN)) betterNemo();
 
     (async () => {
-        while (!heart?.runtime_manager?.run_mgr)
+        // 网页播放器的 heart 早期可能尚未挂上 runtime_manager，异步创建完成后可从 get_runtime_manager 取到
+        while (!(heart?.runtime_manager || heart?.get_runtime_manager?.())?.run_mgr)
             await new Promise((resolve) => requestAnimationFrame(resolve));
-        const runMgr = heart.runtime_manager.run_mgr;
+        const rm = heart.runtime_manager || heart.get_runtime_manager();
+        const runMgr = rm.run_mgr;
         while (!installCompilerInjection(runMgr))
             await new Promise((resolve) => requestAnimationFrame(resolve));
     })();
 
     (async () => {
-        while (!heart.runtime_manager.run_mgr.send_action)
+        while (!(heart?.runtime_manager || heart?.get_runtime_manager?.())?.run_mgr?.send_action)
             await new Promise((resolve) => requestAnimationFrame(resolve));
-        const send_action = heart.runtime_manager.run_mgr.send_action;
-        heart.runtime_manager.run_mgr.send_action = function () {
+        const rm = heart.runtime_manager || heart.get_runtime_manager();
+        const send_action = rm.run_mgr.send_action;
+        rm.run_mgr.send_action = function () {
             const result = send_action.apply(this, arguments);
             log("send action", ...arguments, "result", result);
             return result;
@@ -69,7 +75,6 @@ async function main() {
     })();
 
     fixBug();
-    hijackXhrReq();
 
     if (!isPlayer()) {
         if (!isEnv(ENV.BN)) {
@@ -98,7 +103,8 @@ async function main() {
         // testExtension("other/柠支付.cue.js");
         testExtension("other/调试.cue.js");
     }
-    maybeShowUpdateDialog().catch(error);
+    // 网页播放器只负责播放，不弹脚本更新说明
+    if (!isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER)) maybeShowUpdateDialog().catch(error);
 }
 
 export { main };

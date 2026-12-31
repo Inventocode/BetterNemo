@@ -7,6 +7,7 @@ import { adapter } from "../adapters/index.js";
 import { reloadToolbox } from "./toolbox.js";
 import { registerExtBlockText, unregisterExtBlockText } from "./kn/block-text.js";
 import { registerExtensionStatements, unregisterExtensionStatements } from "./compiler.js";
+import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
 
     // ==================== 扩展安装 ====================
     /**
@@ -63,26 +64,32 @@ import { registerExtensionStatements, unregisterExtensionStatements } from "./co
             // 为当前扩展创建独立的 utils 副本，避免修改源对象
             const extUtils = Object.create(utils);
             extUtils.emitEvent = (eventId, params) => {
-                heart.runtime_manager.send_action({
+                const runtimeManager = heart.runtime_manager || heart.get_runtime_manager?.();
+                runtimeManager?.send_action?.({
                     id: "ext_" + ext.type + "_" + eventId,
                     namespace: "",
                     parameters: params,
                 });
             };
-            new Function(
-                "require",
-                "exports",
-                `${extCode}\
+            let ext;
+            if (isTurboWarpSource(extCode)) {
+                // TurboWarp 扩展：翻译层产出与 exports.extension 同构的描述对象
+                ext = await translateTurboWarp(extCode, { fileName });
+            } else {
+                new Function(
+                    "require",
+                    "exports",
+                    `${extCode}\
 //# sourceURL=${SCRIPT_NAME}/${fileName}.cue.js`,
-            )(module => {
-                switch (module) {
-                    case "utils":
-                        return extUtils;
-                }
-            }, exports);
+                )(module => {
+                    switch (module) {
+                        case "utils":
+                            return extUtils;
+                    }
+                }, exports);
+                ext = exports.extension;
+            }
             i++;
-
-            const ext = exports.extension;
             if (exts[ext.type]) {
                 if (!rewrite) return;
                 if (!confirm(`${ext.title}(${ext.type})已存在，是否覆盖？`)) return;
@@ -95,13 +102,17 @@ import { registerExtensionStatements, unregisterExtensionStatements } from "./co
                     normal: ext.icon,
                     selected: ext.icon,
                 };
-            const Blockly = await getBlockly();
+            // 网页播放器没有积木编辑区（K4 播放器甚至不加载 Blockly），
+            // 只登记运行时需要的 block/event 定义并注册 domain function。
+            const hasBlockEditor = adapter.hasBlockEditor();
+            const Blockly = hasBlockEditor ? await getBlockly() : null;
             /**
              * 将十六进制颜色转换为 Blockly 主题颜色 ID
              * @param {string} color - 十六进制颜色值（如 #FF0000）
              * @returns {string} Blockly 颜色引用字符串
              */
             function customHexColor(color) {
+                if (!Blockly) return color;
                 const colorId = "EXT_" + color.replace("#", "");
                 Blockly.theme.block_color[colorId] = {
                     fill: color,
@@ -117,6 +128,7 @@ import { registerExtensionStatements, unregisterExtensionStatements } from "./co
              * @param {string} color - 颜色
              */
             function defineEventParamClone(blockId, text, color) {
+                if (!Blockly) return;
                 Blockly.Blocks["__clone__" + blockId] = {
                     init: function () {
                         const __IS_PC__ = env !== ENV.BN;
@@ -246,14 +258,15 @@ import { registerExtensionStatements, unregisterExtensionStatements } from "./co
                 ext._blocks.push(block);
             });
             // 批量定义所有 blocks
-            ext._blocks.forEach(block => {
-                Blockly.Blocks[block.type] = {
-                    init: function () {
-                        this.jsonInit(block);
-                        // this.colour_ = block.color;
-                    },
-                };
-            });
+            if (Blockly)
+                ext._blocks.forEach(block => {
+                    Blockly.Blocks[block.type] = {
+                        init: function () {
+                            this.jsonInit(block);
+                            // this.colour_ = block.color;
+                        },
+                    };
+                });
             /**
              * 生成参数值的 XML 片段
              * 根据参数类型自动生成对应的 shadow block
@@ -368,41 +381,43 @@ import { registerExtensionStatements, unregisterExtensionStatements } from "./co
                     };
                 });
             }
-            // 生成工具箱 XML 列表
-            ext._toolboxXmls = [
-                textToXml(`<button type="${ext.type}" callbackkey="${ext.type}" position="fixed" top="0" height="64px" width="calc(100% - 30px)">`),
-                textToXml(`<button type="blank_title" callbackkey="blank_title" height="40px" width="100%"/>`),
-                textToXml(`<button type="${ext.type}_remove_button" callbackkey="flyout_remove_button" position="fixed" height="24px" width="24px" top="20" right="8"/>`),
-                ...ext.toolbox
-                    .map(item => {
-                        switch (item.type) {
-                            case "xml":
-                                // 自定义XML
-                                return item.text;
-                            case "method":
-                                // 方法块：使用 generateBlockXml 生成带参数的 XML
-                                return generateBlockXml("ext_" + ext.type + "_" + item.block, item.gap);
-                            case "event":
-                                // 事件块：生成带有参数占位符的 XML
-                                // 事件可以没有参数（纯帽子积木），此时工具箱里就是个不带 value 的块
-                                const params = ext.events.find(e => e.type === item.block)?.params || [];
-                                return `<block type="${"ext_" + ext.type + "_" + item.block}">${params.map(({ text, type }) => `<value name="${text}"><block type="__clone__ext_${ext.type}_${item.block}__event_param__${type}"></block></value>`).join("")}</block>`;
-                            case "label":
-                                return `<label type="flyout_line" width="234" height="17" text="${item.text}" web-class="${SCRIPT_NAME}_extLabel"/>`;
-                            default:
-                                return `<label type="flyout_line" width="234" height="17" text="未知类型工具箱项：${item.type}" web-class="${SCRIPT_NAME}_extLabel"/>`;
-                        }
-                    })
-                    .map(textToXml),
-            ];
-            // 添加K3自定义样式（图标、颜色等）：分类名与图标来自扩展自身，只能运行期拼
-            if (env === ENV.KITTEN3) injectStyle(kitten3CategoryStyle(ext));
+            // 生成工具箱 XML 列表（仅编辑器需要；播放器没有工具箱）
+            ext._toolboxXmls = hasBlockEditor
+                ? [
+                      textToXml(`<button type="${ext.type}" callbackkey="${ext.type}" position="fixed" top="0" height="64px" width="calc(100% - 30px)">`),
+                      textToXml(`<button type="blank_title" callbackkey="blank_title" height="40px" width="100%"/>`),
+                      textToXml(`<button type="${ext.type}_remove_button" callbackkey="flyout_remove_button" position="fixed" height="24px" width="24px" top="20" right="8"/>`),
+                      ...ext.toolbox
+                          .map(item => {
+                              switch (item.type) {
+                                  case "xml":
+                                      // 自定义XML
+                                      return item.text;
+                                  case "method":
+                                      // 方法块：使用 generateBlockXml 生成带参数的 XML
+                                      return generateBlockXml("ext_" + ext.type + "_" + item.block, item.gap);
+                                  case "event":
+                                      // 事件块：生成带有参数占位符的 XML
+                                      // 事件可以没有参数（纯帽子积木），此时工具箱里就是个不带 value 的块
+                                      const params = ext.events.find(e => e.type === item.block)?.params || [];
+                                      return `<block type="${"ext_" + ext.type + "_" + item.block}">${params.map(({ text, type }) => `<value name="${text}"><block type="__clone__ext_${ext.type}_${item.block}__event_param__${type}"></block></value>`).join("")}</block>`;
+                                  case "label":
+                                      return `<label type="flyout_line" width="234" height="17" text="${item.text}" web-class="${SCRIPT_NAME}_extLabel"/>`;
+                                  default:
+                                      return `<label type="flyout_line" width="234" height="17" text="未知类型工具箱项：${item.type}" web-class="${SCRIPT_NAME}_extLabel"/>`;
+                              }
+                          })
+                          .map(textToXml),
+                  ]
+                : [];
+            // 添加K3自定义样式（图标、颜色等）：TW 扩展按约定不使用图标，只显示分类文字
+            if (hasBlockEditor && env === ENV.KITTEN3 && !ext._turbowarp) injectStyle(kitten3CategoryStyle(ext));
             // 保存扩展类型
             exts[ext.type] = ext;
             // 登记语句槽名称（编译期把 input_statement 子积木编译成 params[名称]() 回调）
             registerExtensionStatements(ext);
-            // 等待 registry 初始化完成
-            while (!heart.registry?.domain_function) await new Promise(resolve => requestAnimationFrame(resolve));
+            // 等待 heart / registry 初始化完成（播放器早期可能尚未就绪）
+            while (!heart?.registry?.domain_function) await new Promise(resolve => requestAnimationFrame(resolve));
             const registry = heart.registry;
             /**
              * 注册 domain function 到 heart registry
@@ -512,6 +527,7 @@ import { registerExtensionStatements, unregisterExtensionStatements } from "./co
                         });
                     });
             });
+            adapter.onExtInstalled?.();
             log(ext.type, "installed", ext);
             // KN：把扩展积木接进「复制所有积木文本 / 粘贴文本为积木」，否则含扩展积木的作品转文本会报未知指令
             registerExtBlockText(ext);

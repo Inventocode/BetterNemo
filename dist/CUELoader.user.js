@@ -39,10 +39,15 @@
   var SCRIPT_NAME = "CUEL";
   var ENV = {
     KITTEN3: "kitten",
+    KITTEN3_PLAYER: "kitten-p",
     KITTEN4: "kitten4",
+    KITTEN4_PLAYER: "kitten4-p",
     KN: "kn",
     KN_PLAYER: "kn-p",
-    BN: "bn"
+    BN: "bn",
+    BN_PLAYER: "bn-p",
+    CCN: "ccn",
+    CCN_PLAYER: "ccn-p"
   };
   var env = (() => {
     const meta = document.querySelector("meta[name=env]");
@@ -54,6 +59,10 @@
     if (location.host.split(".")[0] === ENV.KN && location.pathname.startsWith("/player")) return ENV.KN_PLAYER;
     if (location.hostname === "cue-p.pages.dev") return ENV.KN_PLAYER;
     if (["neko.codemao.cn", "kn.nct-test.com"].includes(location.hostname) || location.hostname.endsWith("kn.codemao.cn")) return ENV.KN;
+    if (/^(?:(?:test|dev)-)?player\.codemao\.cn$/.test(location.hostname)) {
+      if (/^\/new(?:\/|$)/.test(location.pathname)) return ENV.KITTEN4_PLAYER;
+      if (/^\/old(?:\/|$)/.test(location.pathname)) return ENV.KITTEN3_PLAYER;
+    }
     return location.host.split(".")[0];
   })();
   function isEnv(...names) {
@@ -652,6 +661,18 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     margin-top: 0;
     font-size: 12px;
 }
+/* TurboWarp 扩展分类：不用图标，改为扩展名文字（窄工具栏内折行显示） */
+[id^="ext_TW_"] .blocklyTreeIcon {
+    display: none;
+}
+[id^="ext_TW_"] .blocklyTreeLabel {
+    font-size: 10px;
+    line-height: 1.15;
+    text-align: center;
+    word-break: break-all;
+    max-height: 44px;
+    overflow: hidden;
+}
 `;
   var CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, toast, fixes };
   var DEFAULT_CHUNKS = ["base", "blockSearch", "updateDialog", "extDialog", "shop", "fixes"];
@@ -681,6 +702,9 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
   window.kn = kn;
   var exts = {};
   var extBlockFunc = {};
+  function isTurboWarpExt(id) {
+    return !!(exts[id] && exts[id]._turbowarp) || String(id).startsWith("TW_");
+  }
   var webpackReq;
   function setWebpackReq(v) {
     webpackReq = v;
@@ -742,6 +766,14 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     async reloadToolbox() {
     }
     /**
+     * 宿主是否有积木编辑区（Blockly）。网页播放器没有编辑区，
+     * 扩展安装时跳过积木定义与工具箱生成，只保留运行时注册。
+     * @returns {boolean}
+     */
+    hasBlockEditor() {
+      return true;
+    }
+    /**
      * 向宿主菜单注入一个按钮。
      * @param {string} text 按钮文字
      * @returns {Promise<Element|undefined>} 按钮元素
@@ -761,6 +793,11 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
      * 应用宿主特定的样式/行为修复。
      */
     applyFix() {
+    }
+    /**
+     * 扩展安装完成后的宿主钩子（例如清理已缓存的编译结果，让新注册的扩展积木生效）。
+     */
+    onExtInstalled() {
     }
     /**
      * 获取某个 entity 的舞台目标对象（KN/KN Player）。
@@ -798,7 +835,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
         const cacheEntry = webpackReq.c[id];
         const exportsValue = cacheEntry?.exports;
         const candidateRecord = isRecord(exportsValue) ? exportsValue : null;
-        const candidates = [exportsValue, candidateRecord?.default, candidateRecord?.i, candidateRecord?.a, candidateRecord?.b];
+        const candidates = [exportsValue, candidateRecord?.default, candidateRecord?.i, candidateRecord?.a, candidateRecord?.b, candidateRecord?.c];
         for (const candidate of candidates) {
           if (isRecord(candidate) && typeof candidate.get_heart === "function") {
             while (!heart) {
@@ -849,6 +886,28 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
   };
   var kitten = new KittenAdapter();
 
+  // src/adapters/kittenPlayer.js
+  var KittenPlayerAdapter = class extends KittenAdapter {
+    hasBlockEditor() {
+      return false;
+    }
+    onExtInstalled() {
+      try {
+        const runMgr = (heart.runtime_manager || heart.get_runtime_manager?.())?.run_mgr;
+        runMgr?.orf?.program_cache?.clear?.();
+      } catch (e) {
+      }
+    }
+    async reloadToolbox() {
+    }
+    async addMenuButton(text) {
+      return void 0;
+    }
+    applyFix() {
+    }
+  };
+  var kittenPlayer = new KittenPlayerAdapter();
+
   // src/adapters/kitten4.js
   var Kitten4Adapter = class extends KittenAdapter {
     async reloadToolbox() {
@@ -858,14 +917,15 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
         if (!exts[id]?._toolboxXmls) return;
         const iconSize = "24px";
         const blocks = exts[id]?._toolboxXmls;
-        workspace.toolbox_.add(
-          workspace.toolbox_.new_node({
-            text: exts[id]?.title,
-            name: "ext_" + id,
-            icon: { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` },
-            blocks
-          })
-        );
+        const node = {
+          text: exts[id]?.title,
+          name: "ext_" + id,
+          blocks
+        };
+        if (!isTurboWarpExt(id)) {
+          node.icon = { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` };
+        }
+        workspace.toolbox_.add(workspace.toolbox_.new_node(node));
       });
     }
     async addMenuButton(text) {
@@ -894,6 +954,28 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     }
   };
   var kitten4 = new Kitten4Adapter();
+
+  // src/adapters/kitten4Player.js
+  var Kitten4PlayerAdapter = class extends Kitten4Adapter {
+    hasBlockEditor() {
+      return false;
+    }
+    onExtInstalled() {
+      try {
+        const runMgr = (heart.runtime_manager || heart.get_runtime_manager?.())?.run_mgr;
+        runMgr?.orf?.program_cache?.clear?.();
+      } catch (e) {
+      }
+    }
+    async reloadToolbox() {
+    }
+    async addMenuButton(text) {
+      return void 0;
+    }
+    applyFix() {
+    }
+  };
+  var kitten4Player = new Kitten4PlayerAdapter();
 
   // src/core/probe.js
   function getCache(req) {
@@ -1020,14 +1102,17 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
         if (!exts[id]?._toolboxXmls) return;
         const iconSize = "36px";
         const blocks = exts[id]?._toolboxXmls;
-        workspace.toolbox_.add(
-          workspace.toolbox_.new_node({
-            name: "ext_" + id,
-            color: exts[id]?.color,
-            icon: { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` },
-            blocks
-          })
-        );
+        const node = {
+          name: "ext_" + id,
+          color: exts[id]?.color,
+          blocks
+        };
+        if (isTurboWarpExt(id)) {
+          node.text = exts[id]?.title;
+        } else {
+          node.icon = { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` };
+        }
+        workspace.toolbox_.add(workspace.toolbox_.new_node(node));
       });
     }
     async addMenuButton(text) {
@@ -1159,14 +1244,17 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
       Object.keys(exts).forEach((id) => {
         workspace.toolbox_.children_.find((e) => e.name_ == "ext_" + id)?.dispose();
         const iconSize = "36px";
-        workspace.toolbox_.add(
-          workspace.toolbox_.new_node({
-            name: "ext_" + id,
-            color: exts[id]?.color,
-            icon: { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` },
-            blocks: exts[id]?._toolboxXmls
-          })
-        );
+        const node = {
+          name: "ext_" + id,
+          color: exts[id]?.color,
+          blocks: exts[id]?._toolboxXmls
+        };
+        if (isTurboWarpExt(id)) {
+          node.text = exts[id]?.title;
+        } else {
+          node.icon = { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` };
+        }
+        workspace.toolbox_.add(workspace.toolbox_.new_node(node));
       });
     }
     async addMenuButton(text) {
@@ -1178,7 +1266,9 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
   // src/adapters/index.js
   var REGISTRY = {
     kitten,
+    "kitten-p": kittenPlayer,
     kitten4,
+    "kitten4-p": kitten4Player,
     kn: kn2,
     "kn-p": knPlayer,
     bn
@@ -2037,6 +2127,813 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     return true;
   }
 
+  // src/features/turbowarp.js
+  var DEFAULT_COLOR = "#4C97FF";
+  var DEFAULT_ICON = "https://creation.codemao.cn/coconut/web/1.22.0-0/static/media/tab.906ad81b.svg";
+  var BLOCK_TYPE = {
+    COMMAND: "command",
+    REPORTER: "reporter",
+    BOOLEAN: "Boolean",
+    HAT: "hat",
+    EVENT: "event",
+    DATA: "data",
+    BUTTON: "button",
+    LABEL: "label",
+    NOTE: "note",
+    LOOP: "loop"
+  };
+  var ARGUMENT_TYPE = {
+    STRING: "string",
+    NUMBER: "number",
+    BOOLEAN: "Boolean",
+    COLOR: "color",
+    ANGLE: "angle",
+    MATRIX: "matrix",
+    NOTE: "note",
+    IMAGE: "image",
+    COSTUME: "costume",
+    SOUND: "sound"
+  };
+  var TARGET_TYPE = {
+    SPRITE: "sprite",
+    STAGE: "stage"
+  };
+  function normalizeColor(color) {
+    if (typeof color !== "string") return null;
+    let s = color.trim();
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+      s = "#" + s.slice(1).split("").map((c) => c + c).join("");
+    }
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    return null;
+  }
+  function sanitizeIdent(raw, fallback = "x") {
+    let s = String(raw ?? "").replace(/[^A-Za-z0-9_]/g, "_");
+    if (!s) s = fallback;
+    if (/^[0-9]/.test(s)) s = "_" + s;
+    return s;
+  }
+  function uniqueName(name, used) {
+    let candidate = name;
+    let n = 2;
+    while (used.has(candidate)) candidate = `${name}_${n++}`;
+    used.add(candidate);
+    return candidate;
+  }
+  function makeLooseStub() {
+    let stub;
+    const target = function() {
+    };
+    stub = new Proxy(target, {
+      get(t, prop) {
+        if (prop === "then") return void 0;
+        if (prop === "toJSON") return () => void 0;
+        if (prop === "toString") return () => "";
+        if (prop === "valueOf") return () => 0;
+        if (prop === Symbol.toPrimitive) return (hint) => hint === "string" ? "" : 0;
+        if (prop === Symbol.iterator) return function* () {
+        };
+        if (prop === Symbol.asyncIterator) return void 0;
+        if (prop === "length") return 0;
+        if (prop === "prototype") return t.prototype;
+        return stub;
+      },
+      apply() {
+        return stub;
+      },
+      construct() {
+        return stub;
+      },
+      has() {
+        return false;
+      }
+    });
+    return stub;
+  }
+  function withLooseFallback(target) {
+    const fallback = makeLooseStub();
+    return new Proxy(target, {
+      get(t, prop, receiver) {
+        if (prop in t) return Reflect.get(t, prop, receiver);
+        if (typeof prop === "symbol") return void 0;
+        return fallback;
+      }
+    });
+  }
+  function argTypeOf(argDef) {
+    const raw = argDef && argDef.type !== void 0 ? argDef.type : ARGUMENT_TYPE.STRING;
+    return String(raw).toLowerCase();
+  }
+  function checkOf(argDef) {
+    const t = argTypeOf(argDef);
+    if (t === "boolean") return "Boolean";
+    if (t === "number" || t === "angle") return "Number";
+    return "String";
+  }
+  function defaultArgValue(argDef) {
+    if (!argDef || typeof argDef !== "object") return "";
+    const t = argTypeOf(argDef);
+    const hasDefault = argDef.defaultValue !== void 0 && argDef.defaultValue !== null;
+    if (t === "boolean") {
+      if (!hasDefault) return false;
+      return !(argDef.defaultValue === false || argDef.defaultValue === 0 || argDef.defaultValue === "" || argDef.defaultValue === "0" || argDef.defaultValue === "false");
+    }
+    if (t === "number" || t === "angle") {
+      if (hasDefault && Number.isFinite(Number(argDef.defaultValue))) return Number(argDef.defaultValue);
+      return t === "angle" ? 90 : 0;
+    }
+    if (t === "color") return hasDefault ? String(argDef.defaultValue) : "#000000";
+    return hasDefault ? String(argDef.defaultValue) : "";
+  }
+  function createScratchBridge() {
+    const listeners = /* @__PURE__ */ new Map();
+    const translations = /* @__PURE__ */ new Map();
+    let startHatsHandler = null;
+    const addListener = (event, cb, once = false) => {
+      if (typeof cb !== "function") return;
+      if (!listeners.has(event)) listeners.set(event, []);
+      listeners.get(event).push({ cb, once });
+    };
+    const removeListener = (event, cb) => {
+      const list = listeners.get(event);
+      if (!list) return;
+      const index = list.findIndex((item) => item.cb === cb);
+      if (index !== -1) list.splice(index, 1);
+    };
+    const dispatch = (event, ...args) => {
+      const list = listeners.get(event);
+      if (!list) return;
+      for (const item of [...list]) {
+        if (item.once) removeListener(event, item.cb);
+        try {
+          item.cb(...args);
+        } catch (e) {
+          error(`TurboWarp 运行时事件 ${event} 回调出错`, e);
+        }
+      }
+    };
+    const emitter = {
+      on(event, cb) {
+        addListener(event, cb, false);
+      },
+      addListener(event, cb) {
+        addListener(event, cb, false);
+      },
+      off(event, cb) {
+        removeListener(event, cb);
+      },
+      removeListener(event, cb) {
+        removeListener(event, cb);
+      },
+      once(event, cb) {
+        addListener(event, cb, true);
+      },
+      emit(event, ...args) {
+        dispatch(event, ...args);
+      }
+    };
+    const canvas = withLooseFallback({
+      width: 480,
+      height: 360,
+      getBoundingClientRect() {
+        return { left: 0, top: 0, width: 480, height: 360, right: 480, bottom: 360 };
+      },
+      addEventListener() {
+      },
+      removeEventListener() {
+      },
+      requestPointerLock() {
+      },
+      exitPointerLock() {
+      }
+    });
+    const renderer = withLooseFallback({
+      canvas,
+      requestRedraw() {
+      },
+      draw() {
+      }
+    });
+    const mouse = withLooseFallback({
+      _scratchX: 0,
+      _scratchY: 0,
+      _clientX: 0,
+      _clientY: 0,
+      getScratchX: () => 0,
+      getScratchY: () => 0,
+      getIsDown: () => false
+    });
+    const keyboard = withLooseFallback({ getKeyIsDown: () => false });
+    const clock = withLooseFallback({
+      projectTimer: () => 0,
+      projectTimerWithTimestamp: () => 0,
+      resetProjectTimer() {
+      }
+    });
+    const ioDevices = withLooseFallback({
+      mouse,
+      keyboard,
+      clock,
+      video: makeLooseStub()
+    });
+    const extensionManager = {
+      isExtensionLoaded: () => false,
+      getExtensionIdForOpcode: () => null
+    };
+    const runtime = withLooseFallback({
+      ...emitter,
+      targets: [],
+      startHats(opcode, fields) {
+        if (typeof startHatsHandler === "function") return startHatsHandler(opcode, fields);
+      },
+      getEditingTarget: () => null,
+      getTargetForStage: () => null,
+      getSpriteTargetByName: () => null,
+      getAllTargets: () => [],
+      requestRedraw() {
+      },
+      stopAll() {
+      },
+      extensionManager,
+      renderer,
+      ioDevices,
+      audioEngine: makeLooseStub()
+    });
+    const vm = withLooseFallback({
+      ...emitter,
+      runtime,
+      editingTarget: null
+    });
+    const Cast = {
+      toNumber(value) {
+        const n = Number(value);
+        return Number.isNaN(n) ? 0 : n;
+      },
+      toString(value) {
+        return String(value);
+      },
+      toBoolean(value) {
+        return !(value === false || value === 0 || value === "" || value === "0" || value === "false" || value === null || value === void 0);
+      },
+      compare(a, b) {
+        const na = Number(a);
+        const nb = Number(b);
+        if (a !== "" && b !== "" && !Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+        const sa = String(a).toLowerCase();
+        const sb = String(b).toLowerCase();
+        return sa < sb ? -1 : sa > sb ? 1 : 0;
+      }
+    };
+    const translate = (msg, vars) => {
+      if (msg && typeof msg === "object") msg = msg.default ?? msg.id ?? "";
+      const key = String(msg ?? "");
+      let out;
+      for (const locale of ["zh-cn", "zh"]) {
+        const dict = translations.get(locale);
+        if (!dict) continue;
+        const val = dict[key] ?? dict["_" + key];
+        if (typeof val === "string") {
+          out = val;
+          break;
+        }
+      }
+      if (out === void 0) out = key;
+      if (vars && typeof vars === "object") {
+        out = out.replace(/\{([A-Za-z0-9_]+)\}/g, (m, k) => k in vars ? String(vars[k]) : m);
+      }
+      return out;
+    };
+    translate.setup = (dict) => {
+      if (!dict || typeof dict !== "object") return;
+      for (const locale of Object.keys(dict)) {
+        const entries = dict[locale];
+        if (!entries || typeof entries !== "object") continue;
+        const merged = translations.get(locale) || {};
+        Object.assign(merged, entries);
+        translations.set(locale, merged);
+      }
+    };
+    const canFetch = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
+    const Scratch = {
+      ArgumentType: { ...ARGUMENT_TYPE },
+      BlockType: { ...BLOCK_TYPE },
+      TargetType: { ...TARGET_TYPE },
+      Cast,
+      extensions: {
+        unsandboxed: true,
+        register() {
+        }
+      },
+      vm,
+      renderer,
+      translate,
+      canFetch,
+      fetch(url, options) {
+        if (!canFetch(url)) return Promise.reject(new Error("Fetch is not allowed"));
+        return fetch(url, options);
+      },
+      canOpen: canFetch,
+      open(url) {
+        const openFn = typeof globalThis !== "undefined" ? globalThis.open : void 0;
+        if (typeof openFn === "function") openFn(url);
+      }
+    };
+    return {
+      Scratch,
+      setStartHatsHandler(fn) {
+        startHatsHandler = fn;
+      },
+      hasListeners() {
+        return listeners.size > 0;
+      },
+      dispatch(event, payload) {
+        dispatch(event, payload);
+      }
+    };
+  }
+  function isTurboWarpSource(code) {
+    if (typeof code !== "string") return false;
+    if (/exports\s*\.\s*extension\s*=/.test(code)) return false;
+    if (/\bScratch\s*\.\s*extensions\s*\.\s*register\b/.test(code)) return true;
+    return /\bScratch\s*\./.test(code) && /getInfo\s*\(/.test(code) && /BlockType|ArgumentType/.test(code);
+  }
+  function stripArgTokens(text, pairs) {
+    const names = new Set(pairs.map((p) => p.twName));
+    return text.replace(/\[([^\]]+)\]/g, (m, name) => names.has(name) ? "" : m).replace(/\s+/g, " ").trim();
+  }
+  async function resolveMenuOptions(menuRef, menus, instance) {
+    try {
+      let menuDef = menuRef;
+      if (typeof menuRef === "string") {
+        menuDef = Object.prototype.hasOwnProperty.call(menus, menuRef) ? menus[menuRef] : [];
+      }
+      let items = Array.isArray(menuDef) ? menuDef : menuDef && typeof menuDef === "object" ? menuDef.items : void 0;
+      if (typeof items === "string") {
+        const fn = instance ? instance[items] : void 0;
+        items = typeof fn === "function" ? await fn.call(instance) : [];
+      } else if (typeof items === "function") {
+        items = await items.call(instance);
+      }
+      if (items && typeof items.then === "function") items = await items;
+      if (!Array.isArray(items)) items = [];
+      const options = [];
+      for (const item of items) {
+        if (item === null || item === void 0) continue;
+        if (typeof item === "object") {
+          const value = item.value !== void 0 ? String(item.value) : String(item.text ?? "");
+          const text = String(item.text ?? item.value ?? "");
+          options.push([text, value]);
+        } else {
+          const s = String(item);
+          options.push([s, s]);
+        }
+      }
+      return options.length ? options : [["-", ""]];
+    } catch (e) {
+      error("TurboWarp 菜单解析失败", menuRef, e);
+      return [["-", ""]];
+    }
+  }
+  function isProjectRunning() {
+    const status = heart && heart.runtime_data ? heart.runtime_data.run_status : void 0;
+    if (status === void 0) return true;
+    return status === 0;
+  }
+  function startTicker({ isAlive, onFrame }) {
+    let stopped = false;
+    const schedule = () => {
+      if (stopped) return;
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(tick);
+      } else {
+        const timer = setTimeout(tick, 50);
+        if (timer && typeof timer.unref === "function") timer.unref();
+      }
+    };
+    const tick = () => {
+      if (stopped) return;
+      try {
+        if (!isAlive()) {
+          stopped = true;
+          return;
+        }
+        if (isProjectRunning()) onFrame();
+      } catch (e) {
+        error("TurboWarp 运行循环出错", e);
+      }
+      schedule();
+    };
+    schedule();
+  }
+  async function translateTurboWarp(code, options = {}) {
+    const fileName = String(options.fileName || "extension.js").replace(/[\\/:*?"<>|]/g, "_");
+    const bridge = createScratchBridge();
+    const { Scratch } = bridge;
+    let instance = null;
+    Scratch.extensions.register = (ext) => {
+      instance = ext;
+    };
+    try {
+      const runner = new Function(
+        "Scratch",
+        `${code}
+//# sourceURL=${SCRIPT_NAME}/turbowarp/${fileName}.js`
+      );
+      runner(Scratch);
+    } catch (e) {
+      const err = new Error(`TurboWarp 扩展执行失败：${e && e.message ? e.message : e}`);
+      err.cause = e;
+      throw err;
+    }
+    if (!instance) throw new Error("TurboWarp 扩展未调用 Scratch.extensions.register(...)");
+    let info;
+    try {
+      info = typeof instance.getInfo === "function" ? instance.getInfo() : null;
+      if (info && typeof info.then === "function") info = await info;
+    } catch (e) {
+      const err = new Error(`TurboWarp 扩展 getInfo() 执行失败：${e && e.message ? e.message : e}`);
+      err.cause = e;
+      throw err;
+    }
+    if (!info || typeof info !== "object") {
+      throw new Error("TurboWarp 扩展 getInfo() 未返回有效对象");
+    }
+    return buildCueExtension({ instance, info, bridge });
+  }
+  async function buildCueExtension({ instance, info, bridge }) {
+    const rawId = String(info.id ?? "turbowarp");
+    const extType = "TW_" + sanitizeIdent(rawId, "ext").slice(0, 48);
+    const colorHex = normalizeColor(info.color1) || DEFAULT_COLOR;
+    const iconUrl = typeof info.menuIconURI === "string" && info.menuIconURI ? info.menuIconURI : typeof info.blockIconURI === "string" && info.blockIconURI ? info.blockIconURI : DEFAULT_ICON;
+    const title = String(info.name ?? info.id ?? "TurboWarp 扩展");
+    const blockList = Array.isArray(info.blocks) ? info.blocks : [];
+    const menus = info.menus && typeof info.menus === "object" ? info.menus : {};
+    const methods = [];
+    const events = [];
+    const toolbox = [];
+    const usedNames = /* @__PURE__ */ new Set();
+    const hats = [];
+    const hatByOpcode = /* @__PURE__ */ new Map();
+    const emitEvent = (eventType, params) => {
+      try {
+        const runtimeManager = heart && heart.runtime_manager;
+        if (!runtimeManager || typeof runtimeManager.send_action !== "function") return;
+        runtimeManager.send_action({
+          id: `ext_${extType}_${eventType}`,
+          namespace: "",
+          parameters: params || {}
+        });
+      } catch (e) {
+        error("TurboWarp 事件触发失败", eventType, e);
+      }
+    };
+    const getBlockFn = (block, opcode) => {
+      const target = instance || {};
+      if (typeof block.func === "function") return block.func;
+      const name = typeof block.func === "string" ? block.func : opcode;
+      const fn = target[name];
+      return typeof fn === "function" ? fn : null;
+    };
+    const makeTwUtils = (cueUtils, branches = []) => {
+      const target = cueUtils && cueUtils.actor !== void 0 && cueUtils.actor !== null ? cueUtils.actor : makeLooseStub();
+      return {
+        target,
+        thread: null,
+        stackFrame: null,
+        startHats: (opcode, fields) => triggerHats(opcode, fields),
+        startBranch: (branchNum = 1) => {
+          const num = Number(branchNum);
+          const index = Number.isFinite(num) && num >= 1 ? num - 1 : 0;
+          const cb = branches[index] || branches[0];
+          if (typeof cb === "function") return cb();
+        }
+      };
+    };
+    const buildArgs = (pairs, source) => {
+      const args = {};
+      const src = source && typeof source === "object" ? source : {};
+      for (const pair of pairs) {
+        let value = src[pair.cueName];
+        if (value === void 0 && pair.cueName !== pair.twName) value = src[pair.twName];
+        if (value === void 0 || value === null) value = pair.defaultValue;
+        args[pair.twName] = value;
+      }
+      return args;
+    };
+    const toEventParams = (handler, args) => {
+      const params = {};
+      for (const pair of handler.pairs) params[pair.cueName] = args[pair.twName];
+      return params;
+    };
+    const invokeBlock = (handler, args, cueUtils, branches) => {
+      const fn = getBlockFn(handler.block, handler.opcode);
+      if (typeof fn !== "function") {
+        throw new Error(`TurboWarp 扩展「${title}」缺少积木函数：${handler.opcode}`);
+      }
+      return fn.call(instance, args, makeTwUtils(cueUtils, branches));
+    };
+    const evaluateHat = (handler, fields, forkEvent) => {
+      const args = buildArgs(handler.pairs, fields || {});
+      if (forkEvent) {
+        emitEvent(handler.eventType, toEventParams(handler, args));
+        return;
+      }
+      const fn = getBlockFn(handler.block, handler.opcode);
+      if (typeof fn !== "function") {
+        emitEvent(handler.eventType, toEventParams(handler, args));
+        return;
+      }
+      let result;
+      try {
+        result = fn.call(instance, args, makeTwUtils(null, []));
+      } catch (e) {
+        error(`TurboWarp 帽子积木 ${handler.opcode} 执行失败`, e);
+        return;
+      }
+      const done = (ok) => {
+        if (ok) emitEvent(handler.eventType, toEventParams(handler, args));
+      };
+      if (result && typeof result.then === "function") {
+        result.then(done).catch((e) => error(`TurboWarp 帽子积木 ${handler.opcode} 执行失败`, e));
+      } else {
+        done(result);
+      }
+    };
+    function triggerHats(fullOpcode, fields) {
+      if (typeof fullOpcode !== "string") return;
+      let handler = hatByOpcode.get(fullOpcode);
+      if (!handler) {
+        const prefix = rawId + "_";
+        if (fullOpcode.startsWith(prefix)) {
+          handler = hatByOpcode.get(fullOpcode.slice(prefix.length));
+        }
+      }
+      if (!handler) {
+        log("TurboWarp startHats 未匹配到已翻译的帽子积木:", fullOpcode);
+        return;
+      }
+      evaluateHat(handler, fields, handler.kind === "event");
+    }
+    bridge.setStartHatsHandler((opcode, fields) => triggerHats(opcode, fields));
+    const buildArgPairs = async (block) => {
+      const rawArgs = block.arguments && typeof block.arguments === "object" ? block.arguments : {};
+      const pairs = [];
+      const cueUsed = /* @__PURE__ */ new Set();
+      for (const twName of Object.keys(rawArgs)) {
+        const argDef = rawArgs[twName] || {};
+        const cueName = uniqueName(sanitizeIdent(twName, "arg"), cueUsed);
+        let spec;
+        let defaultValue;
+        if (argDef.menu !== void 0) {
+          const options = await resolveMenuOptions(argDef.menu, menus, instance);
+          defaultValue = pickMenuDefault(argDef, options);
+          spec = {
+            type: "field_dropdown",
+            name: cueName,
+            value: defaultValue,
+            options
+          };
+        } else {
+          spec = makeInputSpec(cueName, argDef);
+          defaultValue = spec.value !== void 0 ? spec.value : defaultArgValue(argDef);
+        }
+        pairs.push({ twName, cueName, argDef, spec, defaultValue });
+      }
+      return pairs;
+    };
+    const resolveBlockText = async (block, pairs) => {
+      let text = block.text;
+      if (typeof text === "function") {
+        const defaults = {};
+        for (const p of pairs) defaults[p.twName] = p.defaultValue;
+        try {
+          text = await text.call(instance, defaults);
+        } catch (e) {
+          text = "";
+        }
+      } else if (text && typeof text.then === "function") {
+        text = await text;
+      }
+      return String(text ?? "");
+    };
+    const parseMessage = (rawText, pairs) => {
+      const pairByTw = new Map(pairs.map((p) => [p.twName, p]));
+      const usedTw = /* @__PURE__ */ new Set();
+      const ordered = [];
+      const args0 = [];
+      let message0 = "";
+      let i2 = 0;
+      while (i2 < rawText.length) {
+        if (rawText[i2] === "[") {
+          const close = rawText.indexOf("]", i2 + 1);
+          if (close > i2 + 1) {
+            const name = rawText.slice(i2 + 1, close);
+            const pair = pairByTw.get(name);
+            if (pair && !usedTw.has(name)) {
+              usedTw.add(name);
+              ordered.push(pair);
+              args0.push(pair.spec);
+              message0 += "%" + args0.length;
+              i2 = close + 1;
+              continue;
+            }
+          }
+        }
+        message0 += rawText[i2++];
+      }
+      for (const pair of pairs) {
+        if (usedTw.has(pair.twName)) continue;
+        usedTw.add(pair.twName);
+        ordered.push(pair);
+        args0.push(pair.spec);
+        message0 += (message0 === "" || message0.endsWith(" ") ? "" : " ") + "%" + args0.length;
+      }
+      return { message0, args0, ordered };
+    };
+    for (let index = 0; index < blockList.length; index++) {
+      const block = blockList[index];
+      if (typeof block === "string") {
+        if (/^-{3,}$/.test(block.trim())) {
+          toolbox.push({ type: "label", text: "————————" });
+        }
+        continue;
+      }
+      if (!block || typeof block !== "object") continue;
+      const kind = normalizeBlockKind(block.blockType);
+      if (kind === "button") continue;
+      if (kind === "label") {
+        const text = String(block.text ?? "").trim();
+        if (text) toolbox.push({ type: "label", text });
+        continue;
+      }
+      const opcode = String(block.opcode ?? `block_${index}`);
+      const name = uniqueName(sanitizeIdent(opcode, "block"), usedNames);
+      const pairs = await buildArgPairs(block);
+      const rawText = await resolveBlockText(block, pairs);
+      if (kind === "hat" || kind === "event") {
+        const eventText = stripArgTokens(rawText, pairs) || opcode;
+        const paramDefs = pairs.map((p) => ({
+          type: p.cueName,
+          text: p.cueName,
+          check: checkOf(p.argDef)
+        }));
+        events.push({
+          type: name,
+          text: eventText,
+          icon: iconUrl,
+          color: colorHex,
+          params: paramDefs
+        });
+        const handler2 = {
+          kind,
+          eventType: name,
+          block,
+          opcode,
+          pairs,
+          isEdge: kind === "hat" && block.isEdgeActivated !== false,
+          wasTrue: false,
+          busy: false,
+          loggedError: false
+        };
+        hats.push(handler2);
+        hatByOpcode.set(opcode, handler2);
+        hatByOpcode.set(`${rawId}_${opcode}`, handler2);
+        hatByOpcode.set(`${extType}_${name}`, handler2);
+        if (!block.hideFromPalette) toolbox.push({ type: "event", block: name });
+        continue;
+      }
+      let { message0, args0 } = parseMessage(rawText, pairs);
+      const branchNames = [];
+      const branchCount = Number(block.branchCount);
+      if (Number.isFinite(branchCount) && branchCount > 0) {
+        for (let b = 0; b < Math.floor(branchCount); b++) {
+          const slotName = b === 0 ? "SUBSTACK" : `SUBSTACK${b + 1}`;
+          branchNames.push(slotName);
+          const placeholder = `%${args0.length + 1}`;
+          args0.push({ type: "input_statement", name: slotName });
+          message0 += (message0 === "" || message0.endsWith(" ") ? "" : " ") + placeholder;
+        }
+      }
+      const handler = { block, opcode, pairs };
+      const method = {
+        type: name,
+        message0: message0 || " ",
+        args0,
+        inputsInline: true,
+        function(params, cueUtils) {
+          const args = buildArgs(pairs, params);
+          const branches = branchNames.map((slot) => params ? params[slot] : void 0);
+          return invokeBlock(handler, args, cueUtils, branches);
+        }
+      };
+      if (kind === "boolean") {
+        method.output = "Boolean";
+      } else if (kind === "reporter") {
+        method.output = ["String", "Number", "Boolean"];
+      }
+      methods.push(method);
+      if (!block.hideFromPalette) toolbox.push({ type: "method", block: name });
+    }
+    const evaluateEdgeHats = () => {
+      for (const handler of hats) {
+        if (!handler.isEdge || handler.busy) continue;
+        const fn = getBlockFn(handler.block, handler.opcode);
+        if (typeof fn !== "function") continue;
+        const args = buildArgs(handler.pairs, {});
+        let result;
+        try {
+          result = fn.call(instance, args, makeTwUtils(null, []));
+        } catch (e) {
+          if (!handler.loggedError) {
+            handler.loggedError = true;
+            error(`TurboWarp 帽子积木 ${handler.opcode} 轮询失败`, e);
+          }
+          continue;
+        }
+        if (result && typeof result.then === "function") {
+          handler.busy = true;
+          result.then((ok) => finishEdgeHat(handler, args, ok)).catch((e) => error(`TurboWarp 帽子积木 ${handler.opcode} 轮询失败`, e)).finally(() => {
+            handler.busy = false;
+          });
+        } else {
+          finishEdgeHat(handler, args, result);
+        }
+      }
+    };
+    const finishEdgeHat = (handler, args, ok) => {
+      const truthy = !!ok;
+      if (truthy && !handler.wasTrue) {
+        emitEvent(handler.eventType, toEventParams(handler, args));
+      }
+      handler.wasTrue = truthy;
+    };
+    const ext = {
+      type: extType,
+      title,
+      icon: iconUrl,
+      color: colorHex,
+      methods,
+      events,
+      toolbox,
+      // 标记来源：积木盒对 TW 扩展不使用图标，改用文字
+      _turbowarp: true
+    };
+    const hasEdgeHats = hats.some((h) => h.isEdge);
+    if (hasEdgeHats || bridge.hasListeners()) {
+      startTicker({
+        isAlive: () => exts[extType] === ext,
+        onFrame: () => {
+          bridge.dispatch("BEFORE_EXECUTE", {});
+          evaluateEdgeHats();
+        }
+      });
+    }
+    return ext;
+  }
+  function makeInputSpec(cueName, argDef) {
+    const t = argTypeOf(argDef);
+    if (t === "boolean") {
+      const spec = { type: "input_value", name: cueName, check: "Boolean" };
+      if (argDef.defaultValue !== void 0 && argDef.defaultValue !== null) {
+        spec.value = defaultArgValue(argDef);
+      }
+      return spec;
+    }
+    if (t === "number" || t === "angle") {
+      const value2 = defaultArgValue(argDef);
+      return { type: "input_value", name: cueName, value: value2, check: "Number" };
+    }
+    const value = defaultArgValue(argDef);
+    return { type: "input_value", name: cueName, value, check: "String" };
+  }
+  function pickMenuDefault(argDef, options) {
+    const first = options.length ? options[0][1] : "";
+    if (!argDef || argDef.defaultValue === void 0 || argDef.defaultValue === null) return first;
+    const dv = String(argDef.defaultValue);
+    if (options.some((o) => o[1] === dv)) return dv;
+    const byText = options.find((o) => o[0] === dv);
+    return byText ? byText[1] : first;
+  }
+  function normalizeBlockKind(blockType) {
+    const raw = String(blockType ?? "").toLowerCase();
+    switch (raw) {
+      case "reporter":
+        return "reporter";
+      case "boolean":
+        return "boolean";
+      case "hat":
+        return "hat";
+      case "event":
+        return "event";
+      case "label":
+        return "label";
+      case "button":
+        return "button";
+      default:
+        return "command";
+    }
+  }
+
   // src/features/install.js
   var utils = {
     isPlayer,
@@ -2078,6 +2975,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
   async function installExt(extCode, rewrite = true, fileName = `TMP_${i}`) {
     try {
       let customHexColor = function(color) {
+        if (!Blockly2) return color;
         const colorId = "EXT_" + color.replace("#", "");
         Blockly2.theme.block_color[colorId] = {
           fill: color,
@@ -2086,6 +2984,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
         };
         return `%{BKY_${colorId}}`;
       }, defineEventParamClone = function(blockId, text, color) {
+        if (!Blockly2) return;
         Blockly2.Blocks["__clone__" + blockId] = {
           init: function() {
             const __IS_PC__ = env !== ENV.BN;
@@ -2183,24 +3082,30 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
       const exports = { extension: {} };
       const extUtils = Object.create(utils);
       extUtils.emitEvent = (eventId, params) => {
-        heart.runtime_manager.send_action({
+        const runtimeManager = heart.runtime_manager || heart.get_runtime_manager?.();
+        runtimeManager?.send_action?.({
           id: "ext_" + ext.type + "_" + eventId,
           namespace: "",
           parameters: params
         });
       };
-      new Function(
-        "require",
-        "exports",
-        `${extCode}//# sourceURL=${SCRIPT_NAME}/${fileName}.cue.js`
-      )((module) => {
-        switch (module) {
-          case "utils":
-            return extUtils;
-        }
-      }, exports);
+      let ext;
+      if (isTurboWarpSource(extCode)) {
+        ext = await translateTurboWarp(extCode, { fileName });
+      } else {
+        new Function(
+          "require",
+          "exports",
+          `${extCode}//# sourceURL=${SCRIPT_NAME}/${fileName}.cue.js`
+        )((module) => {
+          switch (module) {
+            case "utils":
+              return extUtils;
+          }
+        }, exports);
+        ext = exports.extension;
+      }
       i++;
-      const ext = exports.extension;
       if (exts[ext.type]) {
         if (!rewrite) return;
         if (!confirm(`${ext.title}(${ext.type})已存在，是否覆盖？`)) return;
@@ -2212,7 +3117,8 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
           normal: ext.icon,
           selected: ext.icon
         };
-      const Blockly2 = await getBlockly();
+      const hasBlockEditor = adapter.hasBlockEditor();
+      const Blockly2 = hasBlockEditor ? await getBlockly() : null;
       ext._blocks = ext.methods.map((method) => {
         const block = { ...method, type: "ext_" + ext.type + "_" + method.type };
         if (!block.color) block.color = ext.color;
@@ -2259,13 +3165,14 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
           });
         ext._blocks.push(block);
       });
-      ext._blocks.forEach((block) => {
-        Blockly2.Blocks[block.type] = {
-          init: function() {
-            this.jsonInit(block);
-          }
-        };
-      });
+      if (Blockly2)
+        ext._blocks.forEach((block) => {
+          Blockly2.Blocks[block.type] = {
+            init: function() {
+              this.jsonInit(block);
+            }
+          };
+        });
       if (env === ENV.KN) {
         let createSvg = function(name, attrs) {
           let d = "xlink:";
@@ -2327,7 +3234,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
           };
         });
       }
-      ext._toolboxXmls = [
+      ext._toolboxXmls = hasBlockEditor ? [
         textToXml(`<button type="${ext.type}" callbackkey="${ext.type}" position="fixed" top="0" height="64px" width="calc(100% - 30px)">`),
         textToXml(`<button type="blank_title" callbackkey="blank_title" height="40px" width="100%"/>`),
         textToXml(`<button type="${ext.type}_remove_button" callbackkey="flyout_remove_button" position="fixed" height="24px" width="24px" top="20" right="8"/>`),
@@ -2346,11 +3253,11 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
               return `<label type="flyout_line" width="234" height="17" text="未知类型工具箱项：${item.type}" web-class="${SCRIPT_NAME}_extLabel"/>`;
           }
         }).map(textToXml)
-      ];
-      if (env === ENV.KITTEN3) injectStyle(kitten3CategoryStyle(ext));
+      ] : [];
+      if (hasBlockEditor && env === ENV.KITTEN3 && !ext._turbowarp) injectStyle(kitten3CategoryStyle(ext));
       exts[ext.type] = ext;
       registerExtensionStatements(ext);
-      while (!heart.registry?.domain_function) await new Promise((resolve) => requestAnimationFrame(resolve));
+      while (!heart?.registry?.domain_function) await new Promise((resolve) => requestAnimationFrame(resolve));
       const registry2 = heart.registry;
       ext._blocks.forEach((block) => {
         const func = function(params, interpreterId, entityId, utils2, blockId, currentFrame) {
@@ -2414,6 +3321,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
             });
           });
       });
+      adapter.onExtInstalled?.();
       log(ext.type, "installed", ext);
       registerExtBlockText(ext);
       knNewToast(`已安装「${ext.title}」(${ext.type})`, "icn_success", 5e3);
@@ -2476,9 +3384,9 @@ exports.extension = {
       const [fileHandle] = await window.showOpenFilePicker({
         types: [
           {
-            description: "编程猫通用扩展文件",
+            description: "扩展文件（.cue.js / TurboWarp .js）",
             accept: {
-              "text/javascript": [".cue.js"]
+              "text/javascript": [".cue.js", ".js"]
             }
           }
         ],
@@ -2497,6 +3405,42 @@ exports.extension = {
 
   // src/features/workdata.js
   var extDataKey = "CUE";
+  var TRUST_WARN = "您正在播放的作品使用了扩展，具有安全风险，请确认此作品和以下扩展是可信的，恶意的作品或扩展可以盗取您的账号，加载器开发团队不会承担扩展造成的任何损失。";
+  var TRUST_DOT = '<i class="cuel-note__dot"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" viewBox="0 0 1024 1024"><path d="M512 512m-213.333333 0a213.333333 213.333333 0 1 0 426.666666 0 213.333333 213.333333 0 1 0-426.666666 0Z" fill="#D9D9D9"></path></svg></i>';
+  function showWebPlayerTrustDialog(extData, installAllExt) {
+    if (document.querySelector(`.${SCRIPT_NAME}ExtDialog`)) return;
+    const items = Object.keys(extData).map((key) => `<div class="cuel-note">${TRUST_DOT}<div class="cuel-note__text">${extData[key].title} (${key})</div></div>`).join("");
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="cuel-dialog ${EXT_DIALOG_CLS} ${SCRIPT_NAME}ExtDialog">
+            <div class="cuel-dialog__close ${SCRIPT_NAME}ExtDialog__close">×</div>
+            <div class="${EXT_DIALOG_CLS}__main">
+                <div class="${EXT_DIALOG_CLS}__title">即将安装以下扩展</div>
+                <div class="${EXT_DIALOG_CLS}__warn">${TRUST_WARN}</div>
+                <div class="${EXT_DIALOG_CLS}__list">${items}</div>
+                <div class="${EXT_DIALOG_CLS}__foot ${EXT_DIALOG_CLS}__foot--ok"><a class="${EXT_DIALOG_CLS}__link okBtn">是的，我信任</a></div>
+                <div class="${EXT_DIALOG_CLS}__foot ${EXT_DIALOG_CLS}__foot--why"><a target="_blank" href="https://better-nemo.feishu.cn/wiki/OJRfwEtnSig3ezknuY9cshhPnpg" class="${EXT_DIALOG_CLS}__link">为什么总是出现此提示</a></div>
+            </div>
+        </div>`
+    );
+    const dialog = document.querySelector(`.${SCRIPT_NAME}ExtDialog`);
+    if (!dialog) return;
+    const closeButton = dialog.querySelector(`.${SCRIPT_NAME}ExtDialog__close`);
+    const okButton = dialog.querySelector(".okBtn");
+    closeButton.onclick = () => dialog.remove();
+    okButton.onclick = () => {
+      dialog.remove();
+      installAllExt();
+    };
+  }
+  function isWorkDataUrl(url) {
+    if (typeof url !== "string") return false;
+    if (url.startsWith("https://creation.bcmcdn.com/") || url.startsWith("https://creation.codemao.cn/")) {
+      const path = url.split("?")[0];
+      return path.endsWith(".bcm") || path.endsWith(".bcm4") || path.endsWith(".bcmkn") || path.endsWith(".json");
+    }
+    return false;
+  }
   function modifyWorkData(json) {
     json[extDataKey] = {};
     Object.keys(exts).forEach((key) => {
@@ -2521,6 +3465,10 @@ exports.extension = {
           let extItem = function(text2) {
             return `<div class="cuel-note"><i class="cuel-note__dot"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_version_point"></use></svg></i><div class="cuel-note__text KittenNVersion_textWrapper__9XIWE">${text2}</div></div>`;
           };
+          if (isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER)) {
+            showWebPlayerTrustDialog(extData, installAllExt);
+            return;
+          }
           if (!kn.stageUtils) knNewToast("角色对象不可用！", "icn_error", 1e5);
           const root = document.querySelector("#root");
           root.insertAdjacentHTML(
@@ -2529,7 +3477,7 @@ exports.extension = {
                         <div class="cuel-dialog__close ${SCRIPT_NAME}ExtDialog__close"><i class="IconFont_wrapper__FPeRA"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_close"></use></svg></i></div>
                         <div class="${EXT_DIALOG_CLS}__main">
                             <div class="${EXT_DIALOG_CLS}__title">即将安装以下扩展</div>
-                            <div class="${EXT_DIALOG_CLS}__warn">您正在播放的作品使用了扩展，具有安全风险，请确认此作品和以下扩展是可信的，恶意的作品或扩展可以盗取您的账号，加载器开发团队不会承担扩展造成的任何损失。</div>
+                            <div class="${EXT_DIALOG_CLS}__warn">${TRUST_WARN}</div>
                             <div class="${EXT_DIALOG_CLS}__list">${Object.keys(extData).map((key) => extItem(`${extData[key].title} (${key})`)).join("")}</div>
                             <div class="${EXT_DIALOG_CLS}__foot ${EXT_DIALOG_CLS}__foot--ok"><a class="${EXT_DIALOG_CLS}__link okBtn">是的，我信任<i class="IconFont_wrapper__FPeRA KittenNVersion_chevronRigth__mDmNl"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_version_chevron-right"></use></svg></i></a></div>
                             <div class="${EXT_DIALOG_CLS}__foot ${EXT_DIALOG_CLS}__foot--why"><a target="_blank" href="https://better-nemo.feishu.cn/wiki/OJRfwEtnSig3ezknuY9cshhPnpg" class="${EXT_DIALOG_CLS}__link">为什么总是出现此提示<i class="IconFont_wrapper__FPeRA KittenNVersion_chevronRigth__mDmNl"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_version_chevron-right"></use></svg></i></a></div>
@@ -2549,7 +3497,10 @@ exports.extension = {
     } catch (e) {
     }
   }
+  var xhrHijacked = false;
   async function hijackXhrReq() {
+    if (xhrHijacked) return;
+    xhrHijacked = true;
     log("开始劫持XHR请求");
     const originalOpen = XMLHttpRequest.prototype.open;
     const originalSend = XMLHttpRequest.prototype.send;
@@ -2586,13 +3537,12 @@ exports.extension = {
             error(e);
           }
       }
-      if (url && typeof url === "string") {
-        if (url.startsWith("https://creation.bcmcdn.com/") && (url.endsWith(".bcm") || url.endsWith(".bcm4") || url.endsWith(".bcmkn"))) {
-          log("请求", url, this);
-          this.addEventListener("load", function() {
-            processResponseText(this.responseText);
-          });
-        }
+      if (isWorkDataUrl(url)) {
+        log("请求", url, this);
+        this.addEventListener("load", function() {
+          const text = this.responseType === "json" ? this.response != null ? JSON.stringify(this.response) : "" : this.responseText;
+          if (text) processResponseText(text);
+        });
       }
       return originalSend.apply(this, arguments);
     };
@@ -2612,6 +3562,7 @@ exports.extension = {
     <mdui-navigation-rail class="cuel-shop__rail" value="local" placement="left" alignment="start">
       <mdui-navigation-rail-item icon="cloud_download" value="gitee">Gitee</mdui-navigation-rail-item>
       <mdui-navigation-rail-item icon="shopping_cart" value="knmk">KN插件市场</mdui-navigation-rail-item>
+      <mdui-navigation-rail-item icon="language" value="turbowarp">TurboWarp</mdui-navigation-rail-item>
       <mdui-navigation-rail-item icon="insert_drive_file" value="local" active>本地</mdui-navigation-rail-item>
     </mdui-navigation-rail>
     <div class="cuel-shop__cards extension-shop-cards"></div>
@@ -2634,6 +3585,7 @@ exports.extension = {
     const pageLoading = {
       gitee: false,
       knmk: false,
+      turbowarp: false,
       local: false
     };
     let allCards = [];
@@ -2654,8 +3606,10 @@ exports.extension = {
     }
     function initializeCards() {
       cards.innerHTML = "";
+      const activePage = nav.value;
       allCards.forEach((cardData) => {
         const card = createCard(cardData, disabled.includes(cardData.id));
+        if (activePage && cardData.page !== activePage) card.classList.add("is-hidden");
         cards.appendChild(card);
       });
     }
@@ -2697,6 +3651,38 @@ exports.extension = {
       initializeCards();
       pageLoading.knmk = false;
     }
+    async function loadTurboWarpExt() {
+      pageLoading.turbowarp = true;
+      try {
+        const res = await fetch(
+          "https://extensions.turbowarp.org/generated-metadata/extensions-v0.json"
+        );
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        const list = Array.isArray(data?.extensions) ? data.extensions : [];
+        list.forEach((ext) => {
+          const slug = String(ext?.slug || "").replace(/^\/+/, "");
+          if (!slug) return;
+          const title = ext.nameTranslations?.["zh-cn"] || ext.name || ext.id || slug;
+          const desc = ext.descriptionTranslations?.["zh-cn"] || ext.description || "";
+          const author = (Array.isArray(ext.by) ? ext.by : []).map((item) => typeof item === "string" ? item : item?.name).filter(Boolean).join("、");
+          const idPart = slug.replace(/[^A-Za-z0-9]+/g, "_");
+          allCards.push({
+            id: `TW__${idPart}`,
+            title: htmlEncode(title),
+            content: (author ? `作者：${htmlEncode(author)}<br>` : "") + htmlEncode(desc),
+            page: "turbowarp",
+            url: `https://extensions.turbowarp.org/${slug}.js`
+          });
+        });
+        initializeCards();
+      } catch (e) {
+        error("加载 TurboWarp 扩展列表失败", e);
+      } finally {
+        pageLoading.turbowarp = false;
+      }
+    }
+    loadTurboWarpExt();
     extShopBtn.addEventListener("click", async () => {
       const downloaded = storage.get("downloadedExts") || [];
       function getName(filename) {
@@ -2721,6 +3707,8 @@ exports.extension = {
         allCards = allCards.concat(downloaded);
         initializeCards();
       }
+      nav.value = "local";
+      okButton.innerText = "安装";
       reloadLocalExt();
       const controller = new AbortController();
       const { signal } = controller;
@@ -2751,10 +3739,11 @@ exports.extension = {
                 selected.push(id);
               }
             });
-            if (nav.value === "gitee" || nav.value === "knmk") {
+            if (nav.value === "gitee" || nav.value === "knmk" || nav.value === "turbowarp") {
               const sourceName = {
                 gitee: "Gitee",
-                knmk: "KN插件市场"
+                knmk: "KN插件市场",
+                turbowarp: "TurboWarp"
               };
               selected.forEach((type) => {
                 const ext = Object.assign(
@@ -2766,18 +3755,25 @@ exports.extension = {
                     log(ext);
                     ext.content = `来源：${sourceName[nav.value]}<br>${ext.content}`;
                     mdui.snackbar({ message: `开始下载/更新[${ext.title}]...` });
-                    const code = await (await fetch(ext.url)).text();
-                    storage.set(`extFile_${ext.id}`, code);
-                    const i2 = downloaded.findIndex((ext2) => ext2.id === type);
-                    ext.page = "local";
-                    ext.id = `LOCAL__${ext.id}`;
-                    if (i2 === -1) downloaded.push(ext);
-                    else downloaded[i2] = ext;
-                    storage.set("downloadedExts", downloaded);
-                    reloadLocalExt();
-                    showPageCards(nav.value);
-                    if (i2 === -1) mdui.snackbar({ message: `[${ext.title}]下载完成！` });
-                    else mdui.snackbar({ message: `[${ext.title}]更新完成！` });
+                    try {
+                      const res = await fetch(ext.url);
+                      if (!res.ok) throw new Error("HTTP " + res.status);
+                      const code = await res.text();
+                      storage.set(`extFile_${ext.id}`, code);
+                      const i2 = downloaded.findIndex((ext2) => ext2.id === type);
+                      ext.page = "local";
+                      ext.id = `LOCAL__${ext.id}`;
+                      if (i2 === -1) downloaded.push(ext);
+                      else downloaded[i2] = ext;
+                      storage.set("downloadedExts", downloaded);
+                      reloadLocalExt();
+                      showPageCards(nav.value);
+                      if (i2 === -1) mdui.snackbar({ message: `[${ext.title}]下载完成！` });
+                      else mdui.snackbar({ message: `[${ext.title}]更新完成！` });
+                    } catch (e) {
+                      error("下载扩展失败", e);
+                      mdui.snackbar({ message: `[${ext.title}]下载失败：${e.message || e}` });
+                    }
                   })();
               });
             }
@@ -4927,6 +5923,8 @@ exports.extension = {
   // src/ui/changelog.js
   var SCRIPT_UPDATE_DESC = `
 # 2026.12.17
+新增 [KN] 积木调试扩展积木C口支持
+新增 [KN] 播放器扩展积木C口运行支持
 修复 [KN] 部分C口积木的编译错误
 新增 [KN] 扩展积木C口输入支持
 # 2026.12.13
@@ -4993,6 +5991,7 @@ exports.extension = {
 
   // src/features/main.js
   async function main() {
+    hijackXhrReq();
     if (!isEnv(ENV.BN)) {
       log("获取 webpack require...");
       if (!webpackReq && !await adapter.getWebpackReq()) {
@@ -5009,29 +6008,30 @@ exports.extension = {
     }
     log("成功获取 heart", heart);
     window.heart = heart;
-    heart.event_bus.error.all.immediate.sub((e) => {
-      error(e.error.stack);
+    heart.event_bus?.error?.all?.immediate?.sub?.((e) => {
+      error(e.error?.stack);
     });
     if (isEnv(ENV.BN)) betterNemo();
     (async () => {
-      while (!heart?.runtime_manager?.run_mgr)
+      while (!(heart?.runtime_manager || heart?.get_runtime_manager?.())?.run_mgr)
         await new Promise((resolve) => requestAnimationFrame(resolve));
-      const runMgr = heart.runtime_manager.run_mgr;
+      const rm = heart.runtime_manager || heart.get_runtime_manager();
+      const runMgr = rm.run_mgr;
       while (!installCompilerInjection(runMgr))
         await new Promise((resolve) => requestAnimationFrame(resolve));
     })();
     (async () => {
-      while (!heart.runtime_manager.run_mgr.send_action)
+      while (!(heart?.runtime_manager || heart?.get_runtime_manager?.())?.run_mgr?.send_action)
         await new Promise((resolve) => requestAnimationFrame(resolve));
-      const send_action = heart.runtime_manager.run_mgr.send_action;
-      heart.runtime_manager.run_mgr.send_action = function() {
+      const rm = heart.runtime_manager || heart.get_runtime_manager();
+      const send_action = rm.run_mgr.send_action;
+      rm.run_mgr.send_action = function() {
         const result = send_action.apply(this, arguments);
         log("send action", ...arguments, "result", result);
         return result;
       };
     })();
     fixBug();
-    hijackXhrReq();
     if (!isPlayer()) {
       if (!isEnv(ENV.BN)) {
         addExtImportBtn();
@@ -5050,7 +6050,7 @@ exports.extension = {
     if (window.__DEBUG__ && !isPlayer() && !new URLSearchParams(location.search).has("workId")) {
       testExtension("other/调试.cue.js");
     }
-    maybeShowUpdateDialog().catch(error);
+    if (!isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER)) maybeShowUpdateDialog().catch(error);
   }
 
   // src/index.js

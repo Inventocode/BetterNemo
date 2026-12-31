@@ -15,6 +15,7 @@ import { installExt } from "../features/install.js";
     <mdui-navigation-rail class="cuel-shop__rail" value="local" placement="left" alignment="start">
       <mdui-navigation-rail-item icon="cloud_download" value="gitee">Gitee</mdui-navigation-rail-item>
       <mdui-navigation-rail-item icon="shopping_cart" value="knmk">KN插件市场</mdui-navigation-rail-item>
+      <mdui-navigation-rail-item icon="language" value="turbowarp">TurboWarp</mdui-navigation-rail-item>
       <mdui-navigation-rail-item icon="insert_drive_file" value="local" active>本地</mdui-navigation-rail-item>
     </mdui-navigation-rail>
     <div class="cuel-shop__cards extension-shop-cards"></div>
@@ -37,6 +38,7 @@ import { installExt } from "../features/install.js";
         const pageLoading = {
             gitee: false,
             knmk: false,
+            turbowarp: false,
             local: false,
         };
         let allCards = [];
@@ -59,8 +61,11 @@ import { installExt } from "../features/install.js";
         }
         function initializeCards() {
             cards.innerHTML = "";
+            // 各来源异步返回时间不同，重建时按当前页隐藏其它来源，避免串页显示
+            const activePage = nav.value;
             allCards.forEach(cardData => {
                 const card = createCard(cardData, disabled.includes(cardData.id));
+                if (activePage && cardData.page !== activePage) card.classList.add("is-hidden");
                 cards.appendChild(card);
             });
         }
@@ -103,6 +108,46 @@ import { installExt } from "../features/install.js";
             pageLoading.knmk = false;
         }
         // loadKnmkExt();
+        async function loadTurboWarpExt() {
+            pageLoading.turbowarp = true;
+            try {
+                const res = await fetch(
+                    "https://extensions.turbowarp.org/generated-metadata/extensions-v0.json",
+                );
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                const data = await res.json();
+                const list = Array.isArray(data?.extensions) ? data.extensions : [];
+                list.forEach(ext => {
+                    const slug = String(ext?.slug || "").replace(/^\/+/, "");
+                    if (!slug) return;
+                    // 元数据自带多语言标题/简介，优先用简体中文
+                    const title =
+                        ext.nameTranslations?.["zh-cn"] || ext.name || ext.id || slug;
+                    const desc =
+                        ext.descriptionTranslations?.["zh-cn"] || ext.description || "";
+                    const author = (Array.isArray(ext.by) ? ext.by : [])
+                        .map(item => (typeof item === "string" ? item : item?.name))
+                        .filter(Boolean)
+                        .join("、");
+                    const idPart = slug.replace(/[^A-Za-z0-9]+/g, "_");
+                    allCards.push({
+                        id: `TW__${idPart}`,
+                        title: htmlEncode(title),
+                        content:
+                            (author ? `作者：${htmlEncode(author)}<br>` : "") +
+                            htmlEncode(desc),
+                        page: "turbowarp",
+                        url: `https://extensions.turbowarp.org/${slug}.js`,
+                    });
+                });
+                initializeCards();
+            } catch (e) {
+                error("加载 TurboWarp 扩展列表失败", e);
+            } finally {
+                pageLoading.turbowarp = false;
+            }
+        }
+        loadTurboWarpExt();
         extShopBtn.addEventListener("click", async () => {
             const downloaded = storage.get("downloadedExts") || [];
             function getName(filename) {
@@ -127,6 +172,8 @@ import { installExt } from "../features/install.js";
                 allCards = allCards.concat(downloaded);
                 initializeCards();
             }
+            nav.value = "local";
+            okButton.innerText = "安装";
             reloadLocalExt();
             // 使用 AbortController 管理一次性监听器，避免冲突
             const controller = new AbortController();
@@ -159,10 +206,11 @@ import { installExt } from "../features/install.js";
                                 selected.push(id);
                             }
                         });
-                        if (nav.value === "gitee" || nav.value === "knmk") {
+                        if (nav.value === "gitee" || nav.value === "knmk" || nav.value === "turbowarp") {
                             const sourceName = {
                                 gitee: "Gitee",
                                 knmk: "KN插件市场",
+                                turbowarp: "TurboWarp",
                             };
                             selected.forEach(type => {
                                 const ext = Object.assign(
@@ -174,18 +222,25 @@ import { installExt } from "../features/install.js";
                                         log(ext);
                                         ext.content = `来源：${sourceName[nav.value]}<br>${ext.content}`;
                                         mdui.snackbar({ message: `开始下载/更新[${ext.title}]...` });
-                                        const code = await (await fetch(ext.url)).text();
-                                        storage.set(`extFile_${ext.id}`, code);
-                                        const i = downloaded.findIndex(ext => ext.id === type);
-                                        ext.page = "local";
-                                        ext.id = `LOCAL__${ext.id}`;
-                                        if (i === -1) downloaded.push(ext);
-                                        else downloaded[i] = ext;
-                                        storage.set("downloadedExts", downloaded);
-                                        reloadLocalExt();
-                                        showPageCards(nav.value);
-                                        if (i === -1) mdui.snackbar({ message: `[${ext.title}]下载完成！` });
-                                        else mdui.snackbar({ message: `[${ext.title}]更新完成！` });
+                                        try {
+                                            const res = await fetch(ext.url);
+                                            if (!res.ok) throw new Error("HTTP " + res.status);
+                                            const code = await res.text();
+                                            storage.set(`extFile_${ext.id}`, code);
+                                            const i = downloaded.findIndex(ext => ext.id === type);
+                                            ext.page = "local";
+                                            ext.id = `LOCAL__${ext.id}`;
+                                            if (i === -1) downloaded.push(ext);
+                                            else downloaded[i] = ext;
+                                            storage.set("downloadedExts", downloaded);
+                                            reloadLocalExt();
+                                            showPageCards(nav.value);
+                                            if (i === -1) mdui.snackbar({ message: `[${ext.title}]下载完成！` });
+                                            else mdui.snackbar({ message: `[${ext.title}]更新完成！` });
+                                        } catch (e) {
+                                            error("下载扩展失败", e);
+                                            mdui.snackbar({ message: `[${ext.title}]下载失败：${e.message || e}` });
+                                        }
                                     })();
                             });
                         }

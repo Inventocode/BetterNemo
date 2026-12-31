@@ -9,6 +9,15 @@ export const exts = {};
 /** 积木 type -> 解释器函数的映射 */
 export const extBlockFunc = {};
 
+/**
+ * 是否为 TurboWarp 翻译层安装的扩展（积木盒用文字代替图标）。
+ * @param {string} id 扩展 type
+ * @returns {boolean}
+ */
+export function isTurboWarpExt(id) {
+    return !!(exts[id] && exts[id]._turbowarp) || String(id).startsWith("TW_");
+}
+
 /** 宿主 webpack require 函数（由 adapter 在 getWebpackReq 中赋值） */
 export let webpackReq;
 export function setWebpackReq(v) {

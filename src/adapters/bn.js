@@ -1,7 +1,7 @@
 // BetterNemo 自身环境适配器（通过 HookRuntime 直接取 heart）。
 
 import { Adapter } from "./base.js";
-import { exts, heart, setHeart } from "../core/store.js";
+import { exts, heart, setHeart, isTurboWarpExt } from "../core/store.js";
 import { log, getWorkspace } from "../core/utils.js";
 
 export class BnAdapter extends Adapter {
@@ -22,14 +22,18 @@ export class BnAdapter extends Adapter {
         Object.keys(exts).forEach(id => {
             workspace.toolbox_.children_.find(e => e.name_ == "ext_" + id)?.dispose();
             const iconSize = "36px";
-            workspace.toolbox_.add(
-                workspace.toolbox_.new_node({
-                    name: "ext_" + id,
-                    color: exts[id]?.color,
-                    icon: { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` },
-                    blocks: exts[id]?._toolboxXmls,
-                }),
-            );
+            const node = {
+                name: "ext_" + id,
+                color: exts[id]?.color,
+                blocks: exts[id]?._toolboxXmls,
+            };
+            if (isTurboWarpExt(id)) {
+                // TurboWarp 扩展：不使用图标，显示扩展名文字
+                node.text = exts[id]?.title;
+            } else {
+                node.icon = { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` };
+            }
+            workspace.toolbox_.add(workspace.toolbox_.new_node(node));
         });
     }
 

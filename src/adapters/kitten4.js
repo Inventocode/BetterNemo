@@ -1,7 +1,7 @@
 // Kitten4 编辑器适配器。webpack 捕获与 Kitten 相同，工具箱/菜单/修复不同。
 
 import { KittenAdapter } from "./kitten.js";
-import { exts } from "../core/store.js";
+import { exts, isTurboWarpExt } from "../core/store.js";
 import { SCRIPT_NAME } from "../core/env.js";
 import { log, getElement, getWorkspace } from "../core/utils.js";
 
@@ -13,14 +13,16 @@ export class Kitten4Adapter extends KittenAdapter {
             if (!exts[id]?._toolboxXmls) return;
             const iconSize = "24px";
             const blocks = exts[id]?._toolboxXmls;
-            workspace.toolbox_.add(
-                workspace.toolbox_.new_node({
-                    text: exts[id]?.title,
-                    name: "ext_" + id,
-                    icon: { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` },
-                    blocks,
-                }),
-            );
+            const node = {
+                text: exts[id]?.title,
+                name: "ext_" + id,
+                blocks,
+            };
+            // TurboWarp 扩展：不使用图标，只保留文字
+            if (!isTurboWarpExt(id)) {
+                node.icon = { html: `<img src="${exts[id]?.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` };
+            }
+            workspace.toolbox_.add(workspace.toolbox_.new_node(node));
         });
     }
 

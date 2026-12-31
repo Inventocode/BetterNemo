@@ -15,9 +15,9 @@ export async function addExtImportBtn() {
         const [fileHandle] = await window.showOpenFilePicker({
             types: [
                 {
-                    description: "编程猫通用扩展文件",
+                    description: "扩展文件（.cue.js / TurboWarp .js）",
                     accept: {
-                        "text/javascript": [".cue.js"],
+                        "text/javascript": [".cue.js", ".js"],
                     },
                 },
             ],

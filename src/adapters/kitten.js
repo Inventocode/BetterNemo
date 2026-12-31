@@ -31,7 +31,7 @@ export class KittenAdapter extends Adapter {
             const cacheEntry = webpackReq.c[id];
             const exportsValue = cacheEntry?.exports;
             const candidateRecord = isRecord(exportsValue) ? exportsValue : null;
-            const candidates = [exportsValue, candidateRecord?.default, candidateRecord?.i, candidateRecord?.a, candidateRecord?.b];
+            const candidates = [exportsValue, candidateRecord?.default, candidateRecord?.i, candidateRecord?.a, candidateRecord?.b, candidateRecord?.c];
             for (const candidate of candidates) {
                 if (isRecord(candidate) && typeof candidate.get_heart === "function") {
                     while (!heart) {

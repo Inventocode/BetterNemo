@@ -2,14 +2,18 @@
 
 import { env } from "../core/env.js";
 import { kitten } from "./kitten.js";
+import { kittenPlayer } from "./kittenPlayer.js";
 import { kitten4 } from "./kitten4.js";
+import { kitten4Player } from "./kitten4Player.js";
 import { kn } from "./kn.js";
 import { knPlayer } from "./knPlayer.js";
 import { bn } from "./bn.js";
 
 const REGISTRY = {
     kitten,
+    "kitten-p": kittenPlayer,
     kitten4,
+    "kitten4-p": kitten4Player,
     kn,
     "kn-p": knPlayer,
     bn,
@@ -18,4 +22,4 @@ const REGISTRY = {
 /** 当前环境对应的 adapter 实例 */
 export const adapter = REGISTRY[env];
 
-export { kitten, kitten4, kn, knPlayer, bn };
+export { kitten, kittenPlayer, kitten4, kitten4Player, kn, knPlayer, bn };

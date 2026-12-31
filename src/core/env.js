@@ -5,10 +5,15 @@ export const SCRIPT_NAME = "CUEL";
 
 export const ENV = {
     KITTEN3: "kitten",
+    KITTEN3_PLAYER: "kitten-p",
     KITTEN4: "kitten4",
+    KITTEN4_PLAYER: "kitten4-p",
     KN: "kn",
     KN_PLAYER: "kn-p",
     BN: "bn",
+    BN_PLAYER: "bn-p",
+    CCN: "ccn",
+    CCN_PLAYER: "ccn-p",
 };
 
 /**
@@ -24,6 +29,11 @@ export const env = (() => {
     if (location.host.split(".")[0] === ENV.KN && location.pathname.startsWith("/player")) return ENV.KN_PLAYER;
     if (location.hostname === "cue-p.pages.dev") return ENV.KN_PLAYER;
     if (['neko.codemao.cn', 'kn.nct-test.com'].includes(location.hostname) || location.hostname.endsWith('kn.codemao.cn')) return ENV.KN;
+    // 编程猫网页播放器：/new 为 K4 播放器，/old 为 K3 播放器
+    if (/^(?:(?:test|dev)-)?player\.codemao\.cn$/.test(location.hostname)) {
+        if (/^\/new(?:\/|$)/.test(location.pathname)) return ENV.KITTEN4_PLAYER;
+        if (/^\/old(?:\/|$)/.test(location.pathname)) return ENV.KITTEN3_PLAYER;
+    }
     return location.host.split(".")[0];
 })();
 
