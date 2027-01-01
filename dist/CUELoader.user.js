@@ -3373,14 +3373,8 @@ exports.extension = {
   };
 
   // src/features/import.js
-  async function addExtImportBtn() {
-    const btnText = "导入扩展";
-    const extImportBtn = await adapter.addMenuButton(btnText);
-    if (!extImportBtn) {
-      error("无法添加扩展导入按钮");
-      return;
-    }
-    extImportBtn.onclick = async () => {
+  async function openExtImport() {
+    try {
       const [fileHandle] = await window.showOpenFilePicker({
         types: [
           {
@@ -3394,13 +3388,27 @@ exports.extension = {
         multiple: false
       });
       const file = await fileHandle.getFile();
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const extCode = reader.result;
-        installExt(extCode);
-      };
-      reader.readAsText(file);
-    };
+      const extCode = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(file);
+      });
+      installExt(extCode);
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+      error("导入扩展失败", e);
+    }
+  }
+  async function addExtImportBtn() {
+    const btnText = "导入扩展";
+    const extImportBtn = await adapter.addMenuButton(btnText);
+    if (!extImportBtn) {
+      error("无法添加扩展导入按钮");
+      return void 0;
+    }
+    extImportBtn.onclick = () => openExtImport();
+    return extImportBtn;
   }
 
   // src/features/workdata.js
@@ -3549,6 +3557,10 @@ exports.extension = {
   }
 
   // src/ui/shop.js
+  var openShopImpl = null;
+  async function openExtShop() {
+    if (openShopImpl) return openShopImpl();
+  }
   async function extShop() {
     document.body.insertAdjacentHTML(
       "beforeend",
@@ -3570,12 +3582,6 @@ exports.extension = {
   </mdui-dialog>
 `
     );
-    const btnText = "扩展商城";
-    const extShopBtn = await adapter.addMenuButton(btnText);
-    if (!extShopBtn) {
-      error("无法添加扩展商城按钮");
-      return;
-    }
     const dialog = document.querySelector(".extension-shop");
     const cards = document.querySelector(".extension-shop-cards");
     const closeButton = dialog.querySelector(".extension-shop-close-btn");
@@ -3683,7 +3689,7 @@ exports.extension = {
       }
     }
     loadTurboWarpExt();
-    extShopBtn.addEventListener("click", async () => {
+    openShopImpl = async function() {
       const downloaded = storage.get("downloadedExts") || [];
       function getName(filename) {
         const match = filename.match(/\[([^\]]+)\]/);
@@ -3796,7 +3802,12 @@ exports.extension = {
           controller.abort();
         };
       });
-    });
+    };
+    const btnText = "扩展商城";
+    const extShopBtn = await adapter.addMenuButton(btnText);
+    if (extShopBtn) extShopBtn.addEventListener("click", openExtShop);
+    else error("无法添加扩展商城按钮");
+    return extShopBtn;
   }
 
   // src/vendor/pinyin-dict.js
@@ -5896,6 +5907,96 @@ exports.extension = {
     }
   }
 
+  // src/features/kn/native-save.js
+  var WORK_KEY_RE = /\.bcmkn(?:k|h)?$/i;
+  function isWorkUpload(data) {
+    return !!(data && typeof data === "object" && typeof data.key === "string" && WORK_KEY_RE.test(data.key.split("?")[0]));
+  }
+  function injectIntoText(data) {
+    if (typeof data.text !== "string") return false;
+    const json = JSON.parse(data.text);
+    if (!json || typeof json !== "object" || Array.isArray(json)) return false;
+    data.text = JSON.stringify(modifyWorkData(json));
+    return true;
+  }
+  function injectIntoDataUrl(data) {
+    if (typeof data.dataUrl !== "string") return false;
+    const comma = data.dataUrl.indexOf(",");
+    if (comma < 0) return false;
+    const header = data.dataUrl.slice(0, comma + 1);
+    const binary = atob(data.dataUrl.slice(comma + 1));
+    const bytes = new Uint8Array(binary.length);
+    for (let i2 = 0; i2 < binary.length; i2++) bytes[i2] = binary.charCodeAt(i2);
+    const text = new TextDecoder("utf-8").decode(bytes);
+    const json = JSON.parse(text);
+    if (!json || typeof json !== "object" || Array.isArray(json)) return false;
+    const newBytes = new TextEncoder().encode(JSON.stringify(modifyWorkData(json)));
+    let out = "";
+    const CHUNK = 32768;
+    for (let i2 = 0; i2 < newBytes.length; i2 += CHUNK) {
+      out += String.fromCharCode.apply(null, newBytes.subarray(i2, i2 + CHUNK));
+    }
+    data.dataUrl = header + btoa(out);
+    return true;
+  }
+  var installed = false;
+  function hookKnNativeSave() {
+    if (installed) return true;
+    const dsbridge = window._dsbridge;
+    if (!dsbridge || typeof dsbridge.call !== "function") return false;
+    const originalCall = dsbridge.call.bind(dsbridge);
+    const wrappedCall = function(name, argStr) {
+      if (name === "network.fileUpload" && typeof argStr === "string") {
+        try {
+          const payload = JSON.parse(argStr);
+          const data = payload && payload.data;
+          if (isWorkUpload(data)) {
+            let changed = false;
+            try {
+              changed = injectIntoText(data);
+            } catch (e) {
+              error("KN 原生存档解析 text 失败", e);
+            }
+            if (!changed) {
+              try {
+                changed = injectIntoDataUrl(data);
+              } catch (e) {
+                error("KN 原生存档解析 dataUrl 失败", e);
+              }
+            }
+            if (changed) argStr = JSON.stringify(payload);
+          }
+        } catch (e) {
+          error("KN 原生存档写入扩展数据失败", e);
+        }
+      }
+      return originalCall(name, argStr);
+    };
+    try {
+      dsbridge.call = wrappedCall;
+      if (dsbridge.call === wrappedCall) {
+        installed = true;
+        log("已劫持 KN 原生存档上传");
+        return true;
+      }
+    } catch (e) {
+    }
+    try {
+      Object.defineProperty(window, "_dsbridge", {
+        configurable: true,
+        get() {
+          return { call: wrappedCall };
+        }
+      });
+      installed = true;
+      log("已劫持 KN 原生存档上传（代理）");
+      return true;
+    } catch (e) {
+      error("无法劫持 KN 原生存档上传", e);
+      return false;
+    }
+  }
+
   // src/features/bn.js
   async function betterNemo() {
     BN_CUEL_BRIDGE.CUE_EXTS = exts;
@@ -5992,6 +6093,7 @@ exports.extension = {
   // src/features/main.js
   async function main() {
     hijackXhrReq();
+    if (isEnv(ENV.KN)) hookKnNativeSave();
     if (!isEnv(ENV.BN)) {
       log("获取 webpack require...");
       if (!webpackReq && !await adapter.getWebpackReq()) {
@@ -6034,6 +6136,10 @@ exports.extension = {
     fixBug();
     if (!isPlayer()) {
       if (!isEnv(ENV.BN)) {
+        window.CUEL_NATIVE_ACTION = (action) => {
+          if (action === "import") openExtImport();
+          else if (action === "shop") openExtShop();
+        };
         addExtImportBtn();
         extShop();
       }

@@ -183,5 +183,8 @@
     invoke-virtual {v0, v1}, Landroid/view/View;->setOnClickListener(Landroid/view/View$OnClickListener;)V
 
     :cond_43
+    # 追加「导入扩展 / 扩展商城」原生菜单按钮（回调 Web 端 CUELoader）
+    invoke-static {p0}, Lcom/codemao/toolssdk/cpp/view/BnKnMenu;->attach(Lcom/codemao/toolssdk/view/dialog/TopPopupView;)V
+
     return-void
 .end method

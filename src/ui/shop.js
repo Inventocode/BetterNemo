@@ -2,6 +2,12 @@ import { log, error, htmlEncode, storage } from "../core/utils.js";
 import { adapter } from "../adapters/index.js";
 import { installExt } from "../features/install.js";
 
+    let openShopImpl = null;
+
+    async function openExtShop() {
+        if (openShopImpl) return openShopImpl();
+    }
+
     async function extShop() {
         document.body.insertAdjacentHTML(
             "beforeend",
@@ -23,12 +29,6 @@ import { installExt } from "../features/install.js";
   </mdui-dialog>
 `,
         );
-        const btnText = "扩展商城";
-        const extShopBtn = await adapter.addMenuButton(btnText);
-        if (!extShopBtn) {
-            error("无法添加扩展商城按钮");
-            return;
-        }
         const dialog = document.querySelector(".extension-shop");
         const cards = document.querySelector(".extension-shop-cards");
         const closeButton = dialog.querySelector(".extension-shop-close-btn");
@@ -148,7 +148,7 @@ import { installExt } from "../features/install.js";
             }
         }
         loadTurboWarpExt();
-        extShopBtn.addEventListener("click", async () => {
+        openShopImpl = async function () {
             const downloaded = storage.get("downloadedExts") || [];
             function getName(filename) {
                 const match = filename.match(/\[([^\]]+)\]/);
@@ -267,6 +267,11 @@ import { installExt } from "../features/install.js";
                     controller.abort(); // 移除所有通过 signal 添加的监听器
                 };
             });
-        });
+        }
+        const btnText = "扩展商城";
+        const extShopBtn = await adapter.addMenuButton(btnText);
+        if (extShopBtn) extShopBtn.addEventListener("click", openExtShop);
+        else error("无法添加扩展商城按钮");
+        return extShopBtn;
     }
-export { extShop };
+export { extShop, openExtShop };

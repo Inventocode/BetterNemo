@@ -4,10 +4,11 @@ import { webpackReq, heart } from "../core/store.js";
 import { adapter } from "../adapters/index.js";
 import { reloadToolbox } from "./toolbox.js";
 import { installExt } from "./install.js";
-import { addExtImportBtn } from "./import.js";
+import { addExtImportBtn, openExtImport } from "./import.js";
 import { hijackXhrReq } from "./workdata.js";
-import { extShop } from "../ui/shop.js";
+import { extShop, openExtShop } from "../ui/shop.js";
 import { knPro } from "./kn/knpro.js";
+import { hookKnNativeSave } from "./kn/native-save.js";
 import { betterNemo } from "./bn.js";
 import { fixBug } from "./fix.js";
 import { maybeShowUpdateDialog } from "../ui/changelog.js";
@@ -22,6 +23,7 @@ import { installCompilerInjection } from "./compiler.js";
 async function main() {
     // 尽早劫持 XHR：播放器在页面启动阶段就会请求作品数据，必须赶在请求响应前挂好
     hijackXhrReq();
+    if (isEnv(ENV.KN)) hookKnNativeSave();
     if (!isEnv(ENV.BN)) {
         log("获取 webpack require...");
         // 获取 webpack require
@@ -78,6 +80,11 @@ async function main() {
 
     if (!isPlayer()) {
         if (!isEnv(ENV.BN)) {
+            // 原生端 KN 菜单按钮通过 CUEL_NATIVE_ACTION 回调到这里
+            window.CUEL_NATIVE_ACTION = (action) => {
+                if (action === "import") openExtImport();
+                else if (action === "shop") openExtShop();
+            };
             addExtImportBtn();
             extShop();
         }

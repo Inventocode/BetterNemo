@@ -765,6 +765,9 @@
     invoke-virtual {v0, v1}, Landroid/webkit/WebSettings;->setUserAgentString(Ljava/lang/String;)V
 
     :goto_74
+    # 原生实现 window.showOpenFilePicker
+    invoke-static {p0}, Lcom/codemao/toolssdk/cpp/view/BnFilePicker;->install(Landroid/webkit/WebView;)V
+
     return-void
 .end method
 
@@ -1192,6 +1195,9 @@
 
     invoke-direct {p0, v0}, Lcom/codemao/creativestore/dsbridge/DWebView;->runOnMainThread(Ljava/lang/Runnable;)V
 
+    # 新页面加载后补注入 showOpenFilePicker 垫片
+    invoke-static {p0}, Lcom/codemao/toolssdk/cpp/view/BnFilePicker;->scheduleInject(Landroid/webkit/WebView;)V
+
     return-void
 .end method
 
@@ -1215,6 +1221,8 @@
 
     invoke-direct {p0, v0}, Lcom/codemao/creativestore/dsbridge/DWebView;->runOnMainThread(Ljava/lang/Runnable;)V
 
+    invoke-static {p0}, Lcom/codemao/toolssdk/cpp/view/BnFilePicker;->scheduleInject(Landroid/webkit/WebView;)V
+
     return-void
 .end method
 
@@ -1227,6 +1235,8 @@
     invoke-direct {v0, p0}, Lcom/codemao/creativestore/dsbridge/DWebView$5;-><init>(Lcom/codemao/creativestore/dsbridge/DWebView;)V
 
     invoke-direct {p0, v0}, Lcom/codemao/creativestore/dsbridge/DWebView;->runOnMainThread(Ljava/lang/Runnable;)V
+
+    invoke-static {p0}, Lcom/codemao/toolssdk/cpp/view/BnFilePicker;->scheduleInject(Landroid/webkit/WebView;)V
 
     return-void
 .end method

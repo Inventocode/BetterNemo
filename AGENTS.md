@@ -58,6 +58,13 @@ workspace.html
   云端版本（GET `https://cue-p.pages.dev/cuel.version.json` 对比 sha256，显示 `已是最新 / 有新版本`）与紫色「同步」按钮。
 - **同步**：`BnCuelStore.sync(ctx)` 拉取 `cuel.version.json` + `cuel.min.js`，校验 sha256 与 bytes 后原子覆盖本地两个文件；
   设置页按钮点击后在后台线程执行，完成后 Toast 并刷新文案。
+- **原生文件选择（`BnFilePicker`）**：Nemo 与 KN 的 WebView（`creativestore.DWebView` / `toolssdk.DWebView`）在 `init()` 里
+  `install()` 注入 `__bnFilePicker` 桥对象，并在页面加载后补注入标准 API 垫片，原生实现 Android WebView 缺失的
+  `window.showOpenFilePicker`（`ACTION_OPEN_DOCUMENT` + 无界面 `PickerFragment` 拿 Activity 结果，base64 回传，JS 构造 `File`）。
+  Web 端只调用标准 `showOpenFilePicker`（BN 的扩展导入、Nemo 自定义选择文件都走它），不再依赖 DroidNet 文件选择器。
+- **KN 原生菜单与存档**：`PickCatQuitPop.onCreate` 调 `BnKnMenu.attach` 追加「导入扩展 / 扩展商城」按钮（复用原按钮样式），
+  点击用 `BnCloudInject.evalInEditor` 调页面 `window.CUEL_NATIVE_ACTION('import'|'shop')`；`BnCloudInject.onLoaded` 记录编辑器 WebView。
+  KN 原生端存档走 `network.fileUpload` 桥而非 XHR，`src/features/kn/native-save.js` 劫持 `_dsbridge.call` 在该调用里把 `CUE` 扩展数据写入作品 JSON（兼容 `text` / `dataUrl`）。
 - 改完 smali 用 `npm run apk` 真机验证（Wi-Fi adb 大包 push 易断，可改用 `adb install -r -d --streaming`）。
 
 ### 跨层全局契约（改名前先全局搜索）
@@ -67,7 +74,7 @@ workspace.html
 ```
 hook, get_run_mgr, loadScript, loadStyle, hideLoader, setLoaderInfo,
 isPhoneTestEnv, isPCTestEnv, isCloudflareEnv, extensionMgrLog, extensionMgrError,
-EventEmitter, DroidNetClient, selectFileFromDevice, dnc, getBrowserVersion,
+EventEmitter, DroidNetClient, dnc, getBrowserVersion,
 debugServer, WS_DEBUG_SERVER, HTTP_DEBUG_SERVER
 ```
 
@@ -87,7 +94,7 @@ bn/
     env.js               环境探测 + 调试端点 + PLAYER
     loading.js           加载动画遮罩 + setLoaderInfo
     debug.js             console/错误转发到本地 WS
-    droidnet.js          DroidNetClient + 扩展文件选择器
+    droidnet.js          DroidNetClient
     io.js                loadScript/loadStyle/getBrowserVersion
     pctest.js            电脑端测试时隐藏舞台
     util.js              get_run_mgr / 扩展管理日志

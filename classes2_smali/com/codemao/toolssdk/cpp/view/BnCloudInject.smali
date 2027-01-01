@@ -2,6 +2,9 @@
 .super Ljava/lang/Object;
 .source "BnCloudInject.java"
 
+# 当前 KN 编辑器页面所在的 WebView（供原生菜单按钮回调 Web 端）
+.field private static editorWebView:Landroid/webkit/WebView;
+
 
 # direct methods
 .method private constructor <init>()V
@@ -152,6 +155,9 @@
 
     if-eqz p2, :loaded_end
 
+    # 所有页面加载完成后补注入 showOpenFilePicker 垫片（幂等）
+    invoke-static {p1}, Lcom/codemao/toolssdk/cpp/view/BnFilePicker;->injectNow(Landroid/webkit/WebView;)V
+
     new-instance v0, Ljava/lang/StringBuilder;
 
     invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
@@ -187,6 +193,9 @@
     goto :loaded_end
 
     :do_inject
+    # 记住编辑器 WebView，供原生菜单回调 Web 端
+    sput-object p1, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->editorWebView:Landroid/webkit/WebView;
+
     invoke-static {}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->bootJs()Ljava/lang/String;
 
     move-result-object v2
@@ -523,4 +532,28 @@
     const/4 v7, 0x0
 
     return-object v7
+.end method
+
+# 在 KN 编辑器 WebView 中执行一段 JS（原生菜单回调 Web 端）
+.method public static evalInEditor(Ljava/lang/String;)V
+    .registers 4
+
+    sget-object v0, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->editorWebView:Landroid/webkit/WebView;
+
+    if-eqz v0, :eval_end
+
+    :try_start
+    const/4 v1, 0x0
+
+    invoke-virtual {v0, p0, v1}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
+    :try_end
+    .catch Ljava/lang/Throwable; {:try_start .. :try_end} :eval_catch
+
+    goto :eval_end
+
+    :eval_catch
+    move-exception v0
+
+    :eval_end
+    return-void
 .end method

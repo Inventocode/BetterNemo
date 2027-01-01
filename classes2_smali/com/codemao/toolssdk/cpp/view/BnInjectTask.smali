@@ -35,6 +35,9 @@
 
     if-eqz v0, :bn_task_end
 
+    # 同时补注入 showOpenFilePicker 垫片（幂等）
+    invoke-static {v0}, Lcom/codemao/toolssdk/cpp/view/BnFilePicker;->injectNow(Landroid/webkit/WebView;)V
+
     invoke-static {}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->bootJs()Ljava/lang/String;
 
     move-result-object v1

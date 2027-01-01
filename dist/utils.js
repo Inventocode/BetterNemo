@@ -336,12 +336,29 @@
                 {
                   text: "自定义(选择文件)",
                   onClick: async () => {
-                    const data2 = await window.selectFileFromDevice(dnc);
-                    if (!data2) return;
-                    if (!data2.content) return;
-                    console.log("文件内容：", data2.content);
-                    window.BN_CUEL_BRIDGE.installExt(data2.content);
-                    return;
+                    try {
+                      const [fileHandle] = await window.showOpenFilePicker({
+                        types: [
+                          {
+                            description: "扩展文件（.cue.js / TurboWarp .js）",
+                            accept: {
+                              "text/javascript": [".cue.js", ".js"]
+                            }
+                          }
+                        ],
+                        excludeAcceptAllOption: true,
+                        multiple: false
+                      });
+                      const file = await fileHandle.getFile();
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        window.BN_CUEL_BRIDGE.installExt(reader.result);
+                      };
+                      reader.readAsText(file);
+                    } catch (e) {
+                      if (e && e.name === "AbortError") return;
+                      console.error("选择文件失败", e);
+                    }
                   }
                 }
               ],

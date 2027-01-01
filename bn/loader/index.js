@@ -7,7 +7,7 @@ import { initLoading, hideLoader, setLoaderInfo } from "./loading.js";
 import { startDebugServer, debugServer } from "./debug.js";
 import { loadStyle, loadScript, getBrowserVersion } from "./io.js";
 import { initPCTestHide } from "./pctest.js";
-import { dnc, DroidNetClient, EventEmitter, selectFileFromDevice } from "./droidnet.js";
+import { dnc, DroidNetClient, EventEmitter } from "./droidnet.js";
 import { get_run_mgr, extensionMgrLog, extensionMgrError } from "./util.js";
 import { PLAYER, isPhoneTestEnv, isPCTestEnv, isCloudflareEnv, WS_DEBUG_SERVER, HTTP_DEBUG_SERVER } from "./env.js";
 
@@ -51,7 +51,6 @@ Object.assign(window, {
     extensionMgrError,
     EventEmitter,
     DroidNetClient,
-    selectFileFromDevice,
     dnc,
     getBrowserVersion,
     debugServer,

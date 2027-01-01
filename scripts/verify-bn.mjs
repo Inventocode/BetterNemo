@@ -150,8 +150,15 @@ const newKeys = new Set(Object.keys(newCtx));
 const onlyOld = [...oldKeys].filter((k) => !newKeys.has(k)).sort();
 const onlyNew = [...newKeys].filter((k) => !oldKeys.has(k)).sort();
 
+// 有意移除的旧全局（DroidNet 文件选择已改为原生实现的标准 showOpenFilePicker）
+const REMOVED_GLOBALS = new Set(["selectFileFromDevice"]);
+const unexpectedOnlyOld = onlyOld.filter((k) => !REMOVED_GLOBALS.has(k));
+
 console.log("\n=== 全局键差异 ===");
 console.log("仅旧有:", onlyOld);
+if (unexpectedOnlyOld.length !== onlyOld.length) {
+    console.log("有意移除:", onlyOld.filter((k) => REMOVED_GLOBALS.has(k)));
+}
 console.log("仅新有:", onlyNew);
 
 const typeMismatch = [...oldKeys]
@@ -197,7 +204,7 @@ const ok =
     newErrors.length === 0 &&
     // 只要求「旧有而新无」为空：新层把原先的脚本内词法全局（utils API、DroidNet 等）
     // 显式挂到 window 上，属于纯增量，不会破坏任何既有调用。
-    onlyOld.length === 0 &&
+    unexpectedOnlyOld.length === 0 &&
     typeMismatch.length === 0 &&
     JSON.stringify(oldHooks) === JSON.stringify(newHooks) &&
     JSON.stringify(bridgeShape(oldCtx)) === JSON.stringify(bridgeShape(newCtx)) &&

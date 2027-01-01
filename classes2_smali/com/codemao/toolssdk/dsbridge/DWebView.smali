@@ -644,6 +644,9 @@
     invoke-virtual {v0, v1}, Landroid/webkit/WebSettings;->setUserAgentString(Ljava/lang/String;)V
 
     :goto_79
+    # 原生实现 window.showOpenFilePicker（Nemo 与 KN 共用此 WebView 基类）
+    invoke-static {p0}, Lcom/codemao/toolssdk/cpp/view/BnFilePicker;->install(Landroid/webkit/WebView;)V
+
     return-void
 .end method
 
