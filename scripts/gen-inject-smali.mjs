@@ -8,9 +8,10 @@
  *   1. 单行太长会让 smali 汇编器和编辑器都很难受；
  *   2. 切片后每段都是一条普通 const-string，dex 更稳，改一个字符也只影响一段。
  *
- * 运行时由 BnCloudInject.cuel() 把这个字符串包成 WebResourceResponse，
- * 在 shouldInterceptRequest 里直接吐给 WebView —— 页面仍然只是 <script src=".../cuel.min.js">，
- * 但内容来自 APK 本地，不再走云端。
+ * 运行时由 BnCuelStore 作为「本地 cuel.min.js 不存在时的首次播种快照」：
+ *   files/bn_cuel/cuel.min.js 才是 KN 编辑器注入时读取的本地文件（可由设置页同步更新），
+ *   BnCloudInject.cuel() 把它包成 WebResourceResponse，在 shouldInterceptRequest 里直接吐给 WebView，
+ *   页面仍然只是 <script src=".../cuel.min.js">，但内容来自本地存储，不走云端。
  */
 
 import fs from "node:fs";

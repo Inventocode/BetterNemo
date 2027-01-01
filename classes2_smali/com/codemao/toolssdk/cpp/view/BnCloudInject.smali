@@ -117,63 +117,17 @@
     return-void
 .end method
 
-# 把 BnCuelJs 里内嵌的压缩版 CUELoader 包成 WebResourceResponse
+# 把本地存储的 cuel.min.js（files/bn_cuel/ 下，缺失时由 BnCuelJs 内置快照播种）
+# 包成 WebResourceResponse 直接吐给 WebView
 # 只设 Cache-Control: no-store, 保证每次页面加载都重新走拦截, 不会被 WebView 缓存住
-.method public static cuel()Landroid/webkit/WebResourceResponse;
-    .registers 14
+.method public static cuel(Landroid/content/Context;)Landroid/webkit/WebResourceResponse;
+    .locals 1
 
-    :try_start
-    invoke-static {}, Lcom/codemao/toolssdk/cpp/view/BnCuelJs;->js()Ljava/lang/String;
-
-    move-result-object v0
-
-    const-string v9, "utf-8"
-
-    invoke-virtual {v0, v9}, Ljava/lang/String;->getBytes(Ljava/lang/String;)[B
+    invoke-static {p0}, Lcom/codemao/toolssdk/cpp/view/BnCuelStore;->response(Landroid/content/Context;)Landroid/webkit/WebResourceResponse;
 
     move-result-object v0
 
-    new-instance v13, Ljava/io/ByteArrayInputStream;
-
-    invoke-direct {v13, v0}, Ljava/io/ByteArrayInputStream;-><init>([B)V
-
-    const-string v8, "application/javascript"
-
-    const/16 v10, 0xc8
-
-    const-string v11, "OK"
-
-    new-instance v12, Ljava/util/HashMap;
-
-    invoke-direct {v12}, Ljava/util/HashMap;-><init>()V
-
-    const-string v0, "Cache-Control"
-
-    const-string v1, "no-store"
-
-    invoke-interface {v12, v0, v1}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
-
-    const-string v0, "Content-Type"
-
-    const-string v1, "application/javascript; charset=utf-8"
-
-    invoke-interface {v12, v0, v1}, Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
-
-    new-instance v7, Landroid/webkit/WebResourceResponse;
-
-    invoke-direct/range {v7 .. v13}, Landroid/webkit/WebResourceResponse;-><init>(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Map;Ljava/io/InputStream;)V
-
-    :try_end
-    .catch Ljava/lang/Throwable; {:try_start .. :try_end} :cuel_catch
-
-    return-object v7
-
-    :cuel_catch
-    move-exception v0
-
-    const/4 v7, 0x0
-
-    return-object v7
+    return-object v0
 .end method
 
 # 引导脚本(document-start 兜底路径):
@@ -256,7 +210,7 @@
 
     if-eqz p1, :bn_abort
 
-    # 内嵌脚本: 页面请求 /cuel.min.js 时直接由本进程返回, 不走云端
+    # 本地 cuel.min.js: 进入 KN 编辑器时直接由本地存储返回, 不走云端
     const-string v1, "/cuel.min.js"
 
     invoke-virtual {p1, v1}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
@@ -265,7 +219,7 @@
 
     if-eqz v3, :bn_not_cuel
 
-    invoke-static {}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->cuel()Landroid/webkit/WebResourceResponse;
+    invoke-static {p0}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->cuel(Landroid/content/Context;)Landroid/webkit/WebResourceResponse;
 
     move-result-object v7
 

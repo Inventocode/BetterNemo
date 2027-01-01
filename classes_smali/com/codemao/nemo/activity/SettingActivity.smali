@@ -414,6 +414,9 @@
     .line 73
     invoke-direct {p0}, Lcom/codemao/nemo/activity/SettingActivity;->initView()V
 
+    # 注入「CUEL 扩展引擎」卡片（本地版本 + 云端版本 + 同步按钮）
+    invoke-static {p0}, Lcom/codemao/nemo/activity/BnCuelSettings;->attach(Landroid/app/Activity;)V
+
     .line 74
     invoke-static {}, Lcom/codemao/nemo/util/LocalUserHelper;->isLogin()Z
 

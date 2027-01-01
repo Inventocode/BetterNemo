@@ -44,6 +44,22 @@ workspace.html
 
 改这段 = 改**存档格式**，必须向后兼容旧作品。
 
+### 原生端 CUEL 注入（本地存储 + 设置页同步）
+
+原生端（smali）注入已从「APK 内置字符串」改为「设备本地文件」：
+
+- **存储**：`BnCuelStore`（`classes2_smali/.../toolssdk/cpp/view/`）负责
+  `getExternalFilesDir(null)/bn_cuel/{cuel.min.js,cuel.version.json}` 的读写（取不到外部目录退回 `getFilesDir()`）。
+  本地缺失或过短时用 `BnCuelJs.js()`（`gen-inject-smali` 生成的构建快照）播种；写文件走 `.tmp` + rename。
+- **KN 编辑器加载**：`BnCloudInject` 拦截 `/cuel.min.js` 时由 `BnCuelStore.response(ctx)` 返回本地文件字节
+  （`Cache-Control: no-store`）。`<head>` 改写与 `bootJs()` 注入的脚本 URL 不变，命中拦截后内容来自本地文件。
+- **设置页卡片**：`BnCuelSettings`（`classes2_smali/com/codemao/nemo/activity/`）在 `SettingActivity.onCreate`
+  里 `attach`，往「应用版本」卡片后插入同风格卡片：本地版本（来自本地 `cuel.version.json`，无清单时显示内置 buildId）、
+  云端版本（GET `https://cue-p.pages.dev/cuel.version.json` 对比 sha256，显示 `已是最新 / 有新版本`）与紫色「同步」按钮。
+- **同步**：`BnCuelStore.sync(ctx)` 拉取 `cuel.version.json` + `cuel.min.js`，校验 sha256 与 bytes 后原子覆盖本地两个文件；
+  设置页按钮点击后在后台线程执行，完成后 Toast 并刷新文案。
+- 改完 smali 用 `npm run apk` 真机验证（Wi-Fi adb 大包 push 易断，可改用 `adb install -r -d --streaming`）。
+
 ### 跨层全局契约（改名前先全局搜索）
 
 `bn/loader/index.js` 末尾把这些显式挂到 `window`，`bn/utils` 与历史扩展通过它们交互：
