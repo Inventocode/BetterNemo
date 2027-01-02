@@ -58,6 +58,62 @@ function isWorkDataUrl(url) {
     return false;
 }
 
+/** Nemo 作品 .bcm 把扩展数据以 <BN_WORK_EXT_DATA> 标签追加在 blocksXML 末尾 */
+const BN_EXT_TAG = "<BN_WORK_EXT_DATA>";
+
+/** 遍历 Nemo 作品里所有带 blocksXML 的实体（actors / scenes / procedures） */
+function forEachBlockEntity(json, visit) {
+    const buckets = [json && json.actors && json.actors.actors_dict, json && json.scenes && json.scenes.scenes_dict, json && json.procedures && json.procedures.procedure_dict];
+    for (const dict of buckets) {
+        if (!dict || typeof dict !== "object") continue;
+        for (const key of Object.keys(dict)) {
+            const entity = dict[key];
+            if (entity && typeof entity === "object") visit(entity);
+        }
+    }
+}
+
+/**
+ * 从 Nemo 作品 JSON 里抽出 BN 扩展数据，并把标签从 blocksXML 中剥离。
+ * @param {any} json 已解析的作品数据（原地修改）
+ * @returns {Record<string, any> | null} 扩展 type -> 扩展对象；没有扩展数据返回 null
+ */
+export function extractBnWorkExtData(json) {
+    let extData = null;
+    forEachBlockEntity(json, entity => {
+        const xml = entity.blocksXML;
+        if (typeof xml !== "string" || !xml.includes(BN_EXT_TAG)) return;
+        entity.blocksXML = xml.replace(/<BN_WORK_EXT_DATA>[\s\S]*?<\/BN_WORK_EXT_DATA>/g, "");
+        const match = /<BN_WORK_EXT_DATA>([\s\S]*?)<\/BN_WORK_EXT_DATA>/.exec(xml);
+        if (!match || extData) return;
+        try {
+            const parsed = JSON.parse(match[1]);
+            const candidate = parsed && typeof parsed === "object" && parsed[extDataKey] && typeof parsed[extDataKey] === "object" ? parsed[extDataKey] : parsed;
+            if (candidate && typeof candidate === "object" && Object.keys(candidate).length) extData = candidate;
+        } catch (e) {
+            error("解析 BN 扩展数据失败", e);
+        }
+    });
+    return extData;
+}
+
+/**
+ * 把 Nemo 作品响应文本转成通用格式：剥离 <BN_WORK_EXT_DATA>，并把扩展数据合并到顶层 CUE 字段。
+ * 宿主（Nemo 播放器）读取响应前就拿到干净的作品数据。
+ */
+export function transformBnWorkData(text) {
+    if (typeof text !== "string" || !text.includes(BN_EXT_TAG)) return text;
+    try {
+        const json = JSON.parse(text);
+        const extData = extractBnWorkExtData(json);
+        if (extData) json[extDataKey] = Object.assign({}, json[extDataKey], extData);
+        return JSON.stringify(json);
+    } catch (e) {
+        error("处理 BN 作品扩展数据失败", e);
+        return text;
+    }
+}
+
 export function modifyWorkData(json) {
     json[extDataKey] = {};
     Object.keys(exts).forEach(key => {
@@ -71,6 +127,11 @@ export function processResponseText(text) {
     try {
         const json = JSON.parse(text);
         log("作品数据", json);
+        if (!json[extDataKey]) {
+            // 兜底：未经过 transformBnWorkData 的 Nemo 作品（如 responseType=json）直接在这里提取
+            const bnExtData = extractBnWorkExtData(json);
+            if (bnExtData) json[extDataKey] = bnExtData;
+        }
         if (json[extDataKey]) {
             const extData = json[extDataKey];
             log("扩展数据", extData);
@@ -80,7 +141,7 @@ export function processResponseText(text) {
                     else installExt(extData[key]._sourceCode, true, key);
             }
             if (isPlayer()) {
-                if (isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER)) {
+                if (isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER, ENV.BN_PLAYER)) {
                     // K3/K4 网页播放器：使用自包含弹窗，不依赖 KN 的图标 sprite 与宿主排版类
                     showWebPlayerTrustDialog(extData, installAllExt);
                     return;
@@ -141,6 +202,8 @@ export async function hijackXhrReq() {
             xhr: this,
             modifyWorkData,
             processResponseText,
+            isWorkDataUrl,
+            transformBnWorkData,
             error,
             knNewToast,
         };

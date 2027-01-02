@@ -109,7 +109,7 @@ bn/
     native.js            dsbridge 劫持 + 作品扩展数据注入
 src/                     ② CUELoader 源码
   core/                  env.js / store.js / utils.js / probe.js
-  adapters/              base.js + kitten/kittenPlayer/kitten4/kitten4Player/kn/knPlayer/bn + index.js
+  adapters/              base.js + kitten/kittenPlayer/kitten4/kitten4Player/kn/knPlayer/bn/bnPlayer + index.js
   ui/                    styles.js（统一样式表）/ theme.js（mdui 主题）/ toast.js / shop.js / changelog.js / assets/
   features/              install/import/workdata/toolbox/block-images/block-factory/bn/fix/expose/main/turbowarp
   features/kn/           KittenN 专属特性：knpro.js / block-search.js / version-dialog.js
@@ -126,7 +126,8 @@ classes*_smali/ other/ res/ icon/   逆向资源与存档（gitignore，勿动�
 - 环境差异一律走 `src/adapters/`。**禁止在业务模块写 `switch (env)`**。
 - `Adapter` 接口：`getWebpackReq` / `getHeart` / `reloadToolbox` / `addMenuButton` / `interceptXhr` / `applyFix` / `getStageTarget`。
 - `kitten4` 继承 `kitten`，`knPlayer` 继承 `kn`；网页播放器 `kitten-p` / `kitten4-p` 分别继承 `kitten` / `kitten4`。
-- 网页播放器（`player.codemao.cn/old/*` = K3、`/new/*` = K4）没有积木编辑区：`adapter.hasBlockEditor()` 为 `false`，`installExt` 跳过 Blockly 定义与工具箱，只注册 `heart.registry` 的 domain function / action；作品数据以 `.json` 加载（可能 `responseType=json`），由 `workdata.js` 统一拦截。扩展安装后调用 `adapter.onExtInstalled()` 清理旧播放器的程序缓存，避免作品在安装前已被编译成缺失扩展积木。
+- 网页播放器（`player.codemao.cn/old/*` = K3、`/new/*` = K4、`nemo.codemao.cn/w/*` = Nemo = `bn-p`）没有积木编辑区：`adapter.hasBlockEditor()` 为 `false`，`installExt` 跳过 Blockly 定义与工具箱，只注册 `heart.registry` 的 domain function / action；作品数据以 `.json` / `.bcm` 加载（可能 `responseType=json`），由 `workdata.js` 统一拦截。扩展安装后调用 `adapter.onExtInstalled()` 清理旧播放器的程序缓存，避免作品在安装前已被编译成缺失扩展积木。
+- **Nemo 网页播放器（`bn-p`，`src/adapters/bnPlayer.js`）**：宿主是独立 webpack 5 构建 `webpackChunknemo`，runtime **没有 `req.c`**（模块缓存是闭包私有），所以 `getHeart` 不能走 `scanCachedModules`，只能 `probeFactories` 按「单例 getter 源码含 `get_instance`」过滤后取 `get_heart()`。作品 `.bcm` 是 JSON，BN 原生存档把扩展数据以 `<BN_WORK_EXT_DATA>{json}</BN_WORK_EXT_DATA>` 追加在某个实体的 `blocksXML` 末尾：`bnPlayer.interceptXhr` 在 XHR 实例上重写 `responseText` getter，宿主读取前就剥离标签并把扩展数据折叠成顶层 `CUE` 字段，再交给通用弹窗/安装流程；`workdata.js` 的 `extractBnWorkExtData` / `transformBnWorkData` 同时兜底 `responseType=json`。Nemo 播放器没有 KN 的图标 sprite 与排版类，信任弹窗走自包含的 `showWebPlayerTrustDialog`。
 - 共享可变状态在 `src/core/store.js`，用 `setWebpackReq` / `setHeart` 赋值（import 绑定不可变）。
 - 依赖方向 `core ← adapters ← features/ui`；**`adapters → features` 禁止**（`interceptXhr` 用 ctx 注入规避循环）。
 - **样式一律写在 `src/ui/styles.js`**：所有自绘 UI（积木搜索面板、更新弹窗、扩展信任弹窗、扩展商城、Toast）与宿主补丁（各 adapter 的 `applyFix`）的 CSS 都在这里分块维护，用 `cuel-` 前缀 + `--cuel-*` 变量；模块只调 `ensureStyles("块名")` / `injectStyle(dynamicCss)`，**禁止在业务模块里再写 `addStyle` 拼 CSS 或堆内联 style**。

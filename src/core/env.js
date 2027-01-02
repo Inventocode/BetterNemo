@@ -18,7 +18,7 @@ export const ENV = {
 
 /**
  * 当前环境标识。
- * 探测顺序：meta[name=env] 覆盖 → BN（BetterNemoVersion）→ KN Player → CUE Player → 默认取域名首段。
+ * 探测顺序：meta[name=env] 覆盖 → BN（BetterNemoVersion）→ Nemo 播放器 → KN Player → 默认取域名首段。
  */
 export const env = (() => {
     const meta = document.querySelector("meta[name=env]");
@@ -26,6 +26,8 @@ export const env = (() => {
     try {
         if (BetterNemoVersion) return ENV.BN;
     } catch (e) {}
+    // Nemo 网页播放器：nemo.codemao.cn/w/<WORK_ID>
+    if (/^(?:(?:test|dev)-)?nemo\.codemao\.cn$/.test(location.hostname) && /^\/w(?:\/|$)/.test(location.pathname)) return ENV.BN_PLAYER;
     if (location.host.split(".")[0] === ENV.KN && location.pathname.startsWith("/player")) return ENV.KN_PLAYER;
     if (location.hostname === "cue-p.pages.dev") return ENV.KN_PLAYER;
     if (['neko.codemao.cn', 'kn.nct-test.com'].includes(location.hostname) || location.hostname.endsWith('kn.codemao.cn')) return ENV.KN;

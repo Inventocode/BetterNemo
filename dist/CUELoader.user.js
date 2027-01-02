@@ -56,6 +56,7 @@
       if (BetterNemoVersion) return ENV.BN;
     } catch (e) {
     }
+    if (/^(?:(?:test|dev)-)?nemo\.codemao\.cn$/.test(location.hostname) && /^\/w(?:\/|$)/.test(location.pathname)) return ENV.BN_PLAYER;
     if (location.host.split(".")[0] === ENV.KN && location.pathname.startsWith("/player")) return ENV.KN_PLAYER;
     if (location.hostname === "cue-p.pages.dev") return ENV.KN_PLAYER;
     if (["neko.codemao.cn", "kn.nct-test.com"].includes(location.hostname) || location.hostname.endsWith("kn.codemao.cn")) return ENV.KN;
@@ -1263,6 +1264,142 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
   };
   var bn = new BnAdapter();
 
+  // src/adapters/bnPlayer.js
+  var lastHeartProbe2 = 0;
+  var nativeResponseTextGetter;
+  function pickHeartCore(exportsValue) {
+    if (exportsValue === null || typeof exportsValue !== "object" && typeof exportsValue !== "function") return void 0;
+    for (const key of Object.keys(exportsValue)) {
+      let getter;
+      try {
+        getter = exportsValue[key];
+      } catch (e) {
+        continue;
+      }
+      if (typeof getter !== "function") continue;
+      let source = "";
+      try {
+        source = Function.prototype.toString.call(getter);
+      } catch (e) {
+      }
+      if (!source.includes("get_instance")) continue;
+      let instance;
+      try {
+        instance = getter();
+      } catch (e) {
+        continue;
+      }
+      if (!instance || typeof instance.get_heart !== "function") continue;
+      let core;
+      try {
+        core = instance.get_heart();
+      } catch (e) {
+        continue;
+      }
+      if (core && typeof core.get_registry === "function") return core;
+    }
+    return void 0;
+  }
+  function getNativeResponseTextGetter() {
+    if (nativeResponseTextGetter) return nativeResponseTextGetter;
+    let proto = typeof XMLHttpRequest !== "undefined" ? XMLHttpRequest.prototype : null;
+    while (proto) {
+      const desc = Object.getOwnPropertyDescriptor(proto, "responseText");
+      if (desc && typeof desc.get === "function") {
+        nativeResponseTextGetter = desc.get;
+        return nativeResponseTextGetter;
+      }
+      proto = Object.getPrototypeOf(proto);
+    }
+    return null;
+  }
+  var BnPlayerAdapter = class extends Adapter {
+    hasBlockEditor() {
+      return false;
+    }
+    async getWebpackReq() {
+      if (window.__req && typeof window.__req.m === "object") {
+        setWebpackReq(window.__req);
+        log("复用已有 window.__req");
+        return true;
+      }
+      const reqGetter = (__webpack_require__) => {
+        window.__req = __webpack_require__;
+        setWebpackReq(__webpack_require__);
+        log("已捕获 __webpack_require__（Nemo）");
+      };
+      if (!window.webpackChunknemo) window.webpackChunknemo = [];
+      window.webpackChunknemo.push([["__cue_require_getter__"], {}, reqGetter]);
+      while (!window.__req) await new Promise((resolve) => requestAnimationFrame(resolve));
+      return true;
+    }
+    async getHeart() {
+      if (heart) return true;
+      if (!window.__req) return false;
+      const now = Date.now();
+      if (now - lastHeartProbe2 < 250) return false;
+      lastHeartProbe2 = now;
+      const core = probeFactories(window.__req, {
+        sourceMatch: (source) => source.includes("get_instance=function") && source.includes("this.instance||"),
+        visit: pickHeartCore
+      });
+      if (!core) return false;
+      try {
+        if (!core.registry && typeof core.get_registry === "function") core.get_registry();
+      } catch (e) {
+      }
+      setHeart(core);
+      log("Nemo heart 已获取");
+      return true;
+    }
+    async reloadToolbox() {
+    }
+    async addMenuButton(text) {
+      return void 0;
+    }
+    /**
+     * Nemo 的作品数据 .bcm 里，扩展数据以 <BN_WORK_EXT_DATA>{json}</BN_WORK_EXT_DATA>
+     * 追加在某个实体的 blocksXML 末尾（与原生存档一致）。宿主解析前要把这段剥离掉，
+     * 并转换成顶层 CUE 字段交给通用的扩展信任弹窗 / 安装流程。
+     */
+    interceptXhr({ url, xhr, isWorkDataUrl: isWorkDataUrl2, transformBnWorkData: transformBnWorkData2 }) {
+      if (!isWorkDataUrl2(url)) return void 0;
+      if (xhr.responseType && xhr.responseType !== "text") return void 0;
+      const nativeGet = getNativeResponseTextGetter();
+      if (!nativeGet) return void 0;
+      try {
+        let cached = null;
+        Object.defineProperty(xhr, "responseText", {
+          configurable: true,
+          enumerable: true,
+          get() {
+            let raw;
+            try {
+              raw = nativeGet.call(this);
+            } catch (e) {
+              return "";
+            }
+            if (!raw || this.readyState !== 4) return raw;
+            if (cached === null) cached = transformBnWorkData2 ? transformBnWorkData2(raw) : raw;
+            return cached;
+          }
+        });
+      } catch (e) {
+      }
+      return void 0;
+    }
+    onExtInstalled() {
+      try {
+        const runtimeManager = heart?.runtime_manager || heart?.get_runtime_manager?.();
+        runtimeManager?.run_mgr?.orf?.program_cache?.clear?.();
+      } catch (e) {
+      }
+    }
+    applyFix() {
+    }
+  };
+  var bnPlayer = new BnPlayerAdapter();
+
   // src/adapters/index.js
   var REGISTRY = {
     kitten,
@@ -1271,7 +1408,8 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     "kitten4-p": kitten4Player,
     kn: kn2,
     "kn-p": knPlayer,
-    bn
+    bn,
+    "bn-p": bnPlayer
   };
   var adapter = REGISTRY[env];
 
@@ -3449,6 +3587,47 @@ exports.extension = {
     }
     return false;
   }
+  var BN_EXT_TAG = "<BN_WORK_EXT_DATA>";
+  function forEachBlockEntity(json, visit) {
+    const buckets = [json && json.actors && json.actors.actors_dict, json && json.scenes && json.scenes.scenes_dict, json && json.procedures && json.procedures.procedure_dict];
+    for (const dict of buckets) {
+      if (!dict || typeof dict !== "object") continue;
+      for (const key of Object.keys(dict)) {
+        const entity = dict[key];
+        if (entity && typeof entity === "object") visit(entity);
+      }
+    }
+  }
+  function extractBnWorkExtData(json) {
+    let extData = null;
+    forEachBlockEntity(json, (entity) => {
+      const xml = entity.blocksXML;
+      if (typeof xml !== "string" || !xml.includes(BN_EXT_TAG)) return;
+      entity.blocksXML = xml.replace(/<BN_WORK_EXT_DATA>[\s\S]*?<\/BN_WORK_EXT_DATA>/g, "");
+      const match = /<BN_WORK_EXT_DATA>([\s\S]*?)<\/BN_WORK_EXT_DATA>/.exec(xml);
+      if (!match || extData) return;
+      try {
+        const parsed = JSON.parse(match[1]);
+        const candidate = parsed && typeof parsed === "object" && parsed[extDataKey] && typeof parsed[extDataKey] === "object" ? parsed[extDataKey] : parsed;
+        if (candidate && typeof candidate === "object" && Object.keys(candidate).length) extData = candidate;
+      } catch (e) {
+        error("解析 BN 扩展数据失败", e);
+      }
+    });
+    return extData;
+  }
+  function transformBnWorkData(text) {
+    if (typeof text !== "string" || !text.includes(BN_EXT_TAG)) return text;
+    try {
+      const json = JSON.parse(text);
+      const extData = extractBnWorkExtData(json);
+      if (extData) json[extDataKey] = Object.assign({}, json[extDataKey], extData);
+      return JSON.stringify(json);
+    } catch (e) {
+      error("处理 BN 作品扩展数据失败", e);
+      return text;
+    }
+  }
   function modifyWorkData(json) {
     json[extDataKey] = {};
     Object.keys(exts).forEach((key) => {
@@ -3461,6 +3640,10 @@ exports.extension = {
     try {
       const json = JSON.parse(text);
       log("作品数据", json);
+      if (!json[extDataKey]) {
+        const bnExtData = extractBnWorkExtData(json);
+        if (bnExtData) json[extDataKey] = bnExtData;
+      }
       if (json[extDataKey]) {
         let installAllExt = function() {
           for (const key of Object.keys(extData))
@@ -3473,7 +3656,7 @@ exports.extension = {
           let extItem = function(text2) {
             return `<div class="cuel-note"><i class="cuel-note__dot"><svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use xlink:href="#icn_version_point"></use></svg></i><div class="cuel-note__text KittenNVersion_textWrapper__9XIWE">${text2}</div></div>`;
           };
-          if (isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER)) {
+          if (isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER, ENV.BN_PLAYER)) {
             showWebPlayerTrustDialog(extData, installAllExt);
             return;
           }
@@ -3526,6 +3709,8 @@ exports.extension = {
         xhr: this,
         modifyWorkData,
         processResponseText,
+        isWorkDataUrl,
+        transformBnWorkData,
         error,
         knNewToast
       };
@@ -6156,11 +6341,12 @@ exports.extension = {
     if (window.__DEBUG__ && !isPlayer() && !new URLSearchParams(location.search).has("workId")) {
       testExtension("other/调试.cue.js");
     }
-    if (!isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER)) maybeShowUpdateDialog().catch(error);
+    if (!isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER, ENV.BN_PLAYER)) maybeShowUpdateDialog().catch(error);
   }
 
   // src/index.js
   ensureStyles();
+  hijackXhrReq();
   console.log(`%cWelcome to ❤ ${SCRIPT_NAME} - Preview Ver ❤ o(*￣▽￣*)ブ`, "color:#ea80fc;");
   log("env", env);
   if (document.readyState === "loading") {

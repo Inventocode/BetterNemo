@@ -8,6 +8,7 @@ import { kitten4Player } from "./kitten4Player.js";
 import { kn } from "./kn.js";
 import { knPlayer } from "./knPlayer.js";
 import { bn } from "./bn.js";
+import { bnPlayer } from "./bnPlayer.js";
 
 const REGISTRY = {
     kitten,
@@ -17,9 +18,10 @@ const REGISTRY = {
     kn,
     "kn-p": knPlayer,
     bn,
+    "bn-p": bnPlayer,
 };
 
 /** 当前环境对应的 adapter 实例 */
 export const adapter = REGISTRY[env];
 
-export { kitten, kittenPlayer, kitten4, kitten4Player, kn, knPlayer, bn };
+export { kitten, kittenPlayer, kitten4, kitten4Player, kn, knPlayer, bn, bnPlayer };

@@ -111,7 +111,7 @@ async function main() {
         testExtension("other/调试.cue.js");
     }
     // 网页播放器只负责播放，不弹脚本更新说明
-    if (!isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER)) maybeShowUpdateDialog().catch(error);
+    if (!isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER, ENV.BN_PLAYER)) maybeShowUpdateDialog().catch(error);
 }
 
 export { main };
