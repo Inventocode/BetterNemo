@@ -8,6 +8,7 @@ import { addExtImportBtn, openExtImport } from "./import.js";
 import { hijackXhrReq } from "./workdata.js";
 import { extShop, openExtShop } from "../ui/shop.js";
 import { extWorkConfig, openWorkConfig } from "../ui/work-config.js";
+import { openMoreMenu } from "../ui/more-menu.js";
 import { initWorkConfig } from "./work-config.js";
 import { knPro } from "./kn/knpro.js";
 import { hookKnNativeSave } from "./kn/native-save.js";
@@ -88,6 +89,7 @@ async function main() {
                 if (action === "import") openExtImport();
                 else if (action === "shop") openExtShop();
                 else if (action === "workconfig" || action === "config") openWorkConfig();
+                else if (action === "more" || action === "menu") openMoreMenu();
             };
             addExtImportBtn();
             // 先加扩展商城，再在它后面加作品配置（保持菜单顺序）

@@ -35,6 +35,7 @@ const base = `
     --cuel-z-dialog: var(--z-index-modal, 1000);
     --cuel-z-search: 10000;
     --cuel-z-shop: 2398;
+    --cuel-z-more-menu: 12000;
 }
 
 /* 居中浮层：更新弹窗 / 扩展信任弹窗 / KN 版本提醒共用 */
@@ -488,7 +489,85 @@ const workConfig = `
 }
 `;
 
-// ---------- 7. Toast（antd message 复刻，仅非 KN 环境注入） ----------
+// ---------- 7. 移动端「更多功能」菜单（复刻 KN 原生顶部菜单栏） ----------
+const moreMenu = `
+.cuel-more-menu {
+    position: fixed;
+    inset: 0;
+    z-index: var(--cuel-z-more-menu, 12000);
+    display: none;
+    pointer-events: auto;
+}
+.cuel-more-menu.is-open {
+    display: block;
+}
+.cuel-more-menu__mask {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+}
+.cuel-more-menu__bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 56px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: #6536e8;
+    color: #fff;
+    font-family: inherit;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+.cuel-more-menu__bar::-webkit-scrollbar {
+    display: none;
+}
+.cuel-more-menu__item {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.cuel-more-menu__item:active {
+    background: rgba(255, 255, 255, 0.26);
+}
+.cuel-more-menu__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+    line-height: 0;
+}
+.cuel-more-menu__icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.cuel-more-menu__label {
+    display: inline-block;
+}
+`;
+
+// ---------- 8. Toast（antd message 复刻，仅非 KN 环境注入） ----------
 const toast = `
 /* 图标 sprite 宿主：不占位、不可见 */
 .cuel-icon-sprite {position: absolute;overflow: hidden;}
@@ -497,7 +576,7 @@ const toast = `
 .ant-message {font-feature-settings: "tnum","tnum";box-sizing: border-box;color: rgba(0,0,0,.85);font-size: 14px;font-variant: tabular-nums;left: 0;line-height: 1.5715;list-style: none;margin: 0;padding: 0;pointer-events: none;position: fixed;top: 8px;width: 100%;z-index: 1010}.ant-message-notice {padding: 8px;text-align: center}.ant-message-notice-content {background: #fff;border-radius: 2px;box-shadow: 0 3px 6px -4px rgba(0,0,0,.12),0 6px 16px 0 rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05);display: inline-block;padding: 10px 16px;pointer-events: all; border-radius: 12px;}.ant-message-success .anticon {color: #52c41a}.ant-message-error .anticon {color: #ff4d4f}.ant-message-warning .anticon {color: #faad14}.ant-message-info .anticon,.ant-message-loading .anticon {color: #1890ff}.ant-message .anticon {font-size: 16px;margin-right: 8px;position: relative;top: 1px}.ant-message-notice.ant-move-up-leave.ant-move-up-leave-active {animation-duration: .3s;animation-name: MessageMoveOut}@keyframes MessageMoveOut {0% {max-height: 150px;opacity: 1;padding: 8px}to {max-height: 0;opacity: 0;padding: 0}}.ant-message-rtl,.ant-message-rtl span {direction: rtl}.ant-message-rtl .anticon {margin-left: 8px;margin-right: 0}.IconFont_wrapper__FPeRA {-webkit-font-smoothing: antialiased;color: inherit;display: inline-block;font-style: normal;line-height: 0;text-align: center;text-rendering: optimizeLegibility;text-transform: none;vertical-align: -.125em; font-size: 24px;}
 `;
 
-// ---------- 8. 宿主补丁（各 adapter 的 applyFix 共用） ----------
+// ---------- 9. 宿主补丁（各 adapter 的 applyFix 共用） ----------
 const fixes = `
 /* Kitten3：扩展分类名文字色 */
 .${SCRIPT_NAME}_extLabel text,
@@ -547,7 +626,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
 }
 `;
 
-const CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, toast, fixes };
+const CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, moreMenu, toast, fixes };
 /** 默认随脚本启动注入的块（toast 依赖 ant-message，按环境由 toast 自己按需注入） */
 const DEFAULT_CHUNKS = ["base", "blockSearch", "updateDialog", "extDialog", "shop", "fixes"];
 

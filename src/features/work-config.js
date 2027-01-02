@@ -269,6 +269,16 @@ function isWorkRunning() {
     return false;
 }
 
+/** 是否处于播放器环境（自动运行只在播放器生效，编辑器不自动触发运行） */
+function isPlayerMode() {
+    if (isPlayer()) return true;
+    // Nemo App 原生播放器仍是 bn 环境，但 URL 带 player 参数
+    try {
+        if (typeof BetterNemoVersion !== "undefined" && new URLSearchParams(location.search).get("player")) return true;
+    } catch (e) {}
+    return false;
+}
+
 function cancelAutoRunTimer() {
     if (autoRunTimer) {
         clearTimeout(autoRunTimer);
@@ -291,6 +301,12 @@ export function resumeWorkAutoRun() {
 }
 
 function scheduleAutoRun() {
+    // 自动运行只在播放器生效
+    if (!isPlayerMode()) {
+        cancelAutoRunTimer();
+        if (autoRunPhase === "pending") autoRunPhase = "idle";
+        return;
+    }
     if (!isWorkConfigEnabled("autoRun") || autoRunHeld) {
         if (!isWorkConfigEnabled("autoRun")) {
             cancelAutoRunTimer();
@@ -304,7 +320,7 @@ function scheduleAutoRun() {
         return;
     }
     autoRunPhase = "pending";
-    const startAt = Date.now() + (isPlayer() ? 0 : 1200);
+    const startAt = Date.now();
     const deadline = Date.now() + 20000;
     const tryOnce = () => {
         autoRunTimer = null;

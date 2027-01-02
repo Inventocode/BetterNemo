@@ -238,6 +238,7 @@
     --cuel-z-dialog: var(--z-index-modal, 1000);
     --cuel-z-search: 10000;
     --cuel-z-shop: 2398;
+    --cuel-z-more-menu: 12000;
 }
 
 /* 居中浮层：更新弹窗 / 扩展信任弹窗 / KN 版本提醒共用 */
@@ -680,6 +681,82 @@
     width: 100%;
 }
 `;
+  var moreMenu = `
+.cuel-more-menu {
+    position: fixed;
+    inset: 0;
+    z-index: var(--cuel-z-more-menu, 12000);
+    display: none;
+    pointer-events: auto;
+}
+.cuel-more-menu.is-open {
+    display: block;
+}
+.cuel-more-menu__mask {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+}
+.cuel-more-menu__bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 56px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: #6536e8;
+    color: #fff;
+    font-family: inherit;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+.cuel-more-menu__bar::-webkit-scrollbar {
+    display: none;
+}
+.cuel-more-menu__item {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.cuel-more-menu__item:active {
+    background: rgba(255, 255, 255, 0.26);
+}
+.cuel-more-menu__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+    line-height: 0;
+}
+.cuel-more-menu__icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.cuel-more-menu__label {
+    display: inline-block;
+}
+`;
   var toast = `
 /* 图标 sprite 宿主：不占位、不可见 */
 .cuel-icon-sprite {position: absolute;overflow: hidden;}
@@ -735,7 +812,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     overflow: hidden;
 }
 `;
-  var CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, toast, fixes };
+  var CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, moreMenu, toast, fixes };
   var DEFAULT_CHUNKS = ["base", "blockSearch", "updateDialog", "extDialog", "shop", "fixes"];
   var injected = /* @__PURE__ */ new Set();
   function ensureStyles(...names) {
@@ -3899,6 +3976,14 @@ exports.extension = {
     }
     return false;
   }
+  function isPlayerMode() {
+    if (isPlayer()) return true;
+    try {
+      if (typeof BetterNemoVersion !== "undefined" && new URLSearchParams(location.search).get("player")) return true;
+    } catch (e) {
+    }
+    return false;
+  }
   function cancelAutoRunTimer() {
     if (autoRunTimer) {
       clearTimeout(autoRunTimer);
@@ -3911,6 +3996,11 @@ exports.extension = {
     scheduleAutoRun();
   }
   function scheduleAutoRun() {
+    if (!isPlayerMode()) {
+      cancelAutoRunTimer();
+      if (autoRunPhase === "pending") autoRunPhase = "idle";
+      return;
+    }
     if (!isWorkConfigEnabled("autoRun") || autoRunHeld) {
       if (!isWorkConfigEnabled("autoRun")) {
         cancelAutoRunTimer();
@@ -3924,7 +4014,7 @@ exports.extension = {
       return;
     }
     autoRunPhase = "pending";
-    const startAt = Date.now() + (isPlayer() ? 0 : 1200);
+    const startAt = Date.now();
     const deadline = Date.now() + 2e4;
     const tryOnce = () => {
       autoRunTimer = null;
@@ -4573,6 +4663,74 @@ exports.extension = {
       log("添加作品配置菜单项失败", e);
       return void 0;
     }
+  }
+
+  // src/ui/more-menu.js
+  var ICON_IMPORT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>';
+  var ICON_SHOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
+  var ICON_WORK_CONFIG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>';
+  var MORE_MENU_ITEMS = [
+    { key: "import", label: "导入扩展", icon: ICON_IMPORT, action: openExtImport },
+    { key: "shop", label: "扩展商城", icon: ICON_SHOP, action: openExtShop },
+    { key: "workconfig", label: "作品配置", icon: ICON_WORK_CONFIG, action: openWorkConfig }
+  ];
+  var menuEl = null;
+  function ensureMenu() {
+    if (menuEl && document.body.contains(menuEl)) return menuEl;
+    ensureStyles("moreMenu");
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="cuel-more-menu" role="presentation">
+    <div class="cuel-more-menu__mask"></div>
+    <div class="cuel-more-menu__bar" role="menu"></div>
+  </div>`
+    );
+    menuEl = document.body.querySelector(".cuel-more-menu");
+    if (!menuEl) return null;
+    menuEl.querySelector(".cuel-more-menu__mask").addEventListener("click", () => closeMoreMenu());
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && menuEl?.classList.contains("is-open")) closeMoreMenu();
+    });
+    return menuEl;
+  }
+  function renderMenu() {
+    const bar = menuEl?.querySelector(".cuel-more-menu__bar");
+    if (!bar) return;
+    bar.innerHTML = "";
+    for (const item of MORE_MENU_ITEMS) {
+      const btn = document.createElement("div");
+      btn.className = "cuel-more-menu__item";
+      btn.setAttribute("role", "menuitem");
+      btn.dataset.key = item.key || "";
+      const icon = document.createElement("span");
+      icon.className = "cuel-more-menu__icon";
+      if (item.icon) icon.innerHTML = item.icon;
+      const label = document.createElement("span");
+      label.className = "cuel-more-menu__label";
+      label.textContent = item.label || item.key;
+      btn.appendChild(icon);
+      btn.appendChild(label);
+      btn.addEventListener("click", () => {
+        closeMoreMenu();
+        try {
+          const result = item.action?.();
+          if (result && typeof result.catch === "function") result.catch(error);
+        } catch (e) {
+          error("执行更多功能菜单项失败", item.key, e);
+        }
+      });
+      bar.appendChild(btn);
+    }
+  }
+  function openMoreMenu() {
+    const el = ensureMenu();
+    if (!el) return;
+    log("打开更多功能菜单");
+    renderMenu();
+    el.classList.add("is-open");
+  }
+  function closeMoreMenu() {
+    menuEl?.classList.remove("is-open");
   }
 
   // src/vendor/pinyin-dict.js
@@ -6927,6 +7085,7 @@ exports.extension = {
           if (action === "import") openExtImport();
           else if (action === "shop") openExtShop();
           else if (action === "workconfig" || action === "config") openWorkConfig();
+          else if (action === "more" || action === "menu") openMoreMenu();
         };
         addExtImportBtn();
         extShop().catch(error).then(() => extWorkConfig()).catch(error);

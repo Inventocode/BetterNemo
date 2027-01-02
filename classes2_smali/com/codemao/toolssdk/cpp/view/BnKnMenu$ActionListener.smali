@@ -32,29 +32,8 @@
     invoke-virtual {v0}, Lcom/codemao/toolssdk/view/dialog/TopPopupView;->dismiss()V
 
     :al_no_dismiss
-    iget v0, p0, Lcom/codemao/toolssdk/cpp/view/BnKnMenu$ActionListener;->kind:I
+    const-string v2, "window.CUEL_NATIVE_ACTION&&window.CUEL_NATIVE_ACTION('more')"
 
-    const/4 v1, 0x1
-
-    if-ne v0, v1, :al_not_import
-
-    const-string v2, "window.CUEL_NATIVE_ACTION&&window.CUEL_NATIVE_ACTION('import')"
-
-    goto :al_eval
-
-    :al_not_import
-    const/4 v1, 0x2
-
-    if-ne v0, v1, :al_config
-
-    const-string v2, "window.CUEL_NATIVE_ACTION&&window.CUEL_NATIVE_ACTION('shop')"
-
-    goto :al_eval
-
-    :al_config
-    const-string v2, "window.CUEL_NATIVE_ACTION&&window.CUEL_NATIVE_ACTION('workconfig')"
-
-    :al_eval
     invoke-static {v2}, Lcom/codemao/toolssdk/cpp/view/BnCloudInject;->evalInEditor(Ljava/lang/String;)V
 
     return-void
