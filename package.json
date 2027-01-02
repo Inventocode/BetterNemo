@@ -20,13 +20,16 @@
     "test:probe": "node scripts/test-probe.mjs",
     "test:block-search": "node scripts/test-block-search.mjs",
     "test:block-text": "node scripts/test-block-text.mjs",
-    "check": "node scripts/build.mjs && node scripts/verify.mjs && node scripts/verify-bn.mjs && node scripts/smoke.mjs && node scripts/test-probe.mjs && node scripts/test-block-search.mjs && node scripts/test-block-text.mjs && node scripts/test-compiler.mjs && node scripts/test-turbowarp.mjs",
+    "check": "node scripts/build.mjs && node scripts/verify.mjs && node scripts/verify-bn.mjs && node scripts/smoke.mjs && node scripts/test-probe.mjs && node scripts/test-block-search.mjs && node scripts/test-block-text.mjs && node scripts/test-compiler.mjs && node scripts/test-icons.mjs && node scripts/test-turbowarp.mjs",
     "package": "node scripts/package.mjs",
     "package:ci": "node scripts/package.mjs --yes",
     "test:turbowarp": "node scripts/test-turbowarp.mjs",
-    "test:compiler": "node scripts/test-compiler.mjs"
+    "test:compiler": "node scripts/test-compiler.mjs",
+    "gen:mdui": "node scripts/gen-mdui.mjs",
+    "test:icons": "node scripts/test-icons.mjs"
   },
   "devDependencies": {
-    "esbuild": "^0.24.0"
+    "esbuild": "^0.24.0",
+    "mdui": "^2.1.5"
   }
 }

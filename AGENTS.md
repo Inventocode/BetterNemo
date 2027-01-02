@@ -172,6 +172,8 @@ npm run check        # build + verify + verify:bn + smoke，提交前必跑
 | `npm run test:probe` | 用循环依赖模型验证模块探测不执行无关工厂、不污染 `webpackReq.c` |
 | `npm run test:block-search` | 快速添加积木的搜索：中文 / 类型 / 全拼 / 缩写 / 多音字 |
 | `npm run test:block-text` | 文本互转的配置生成：关键字 / 参数 / 下拉表 / 去重 / 转义 |
+| `npm run test:icons` | 图标字体子集覆盖检查：`src/` 里每个 `icon="..."` 都必须在子集里 |
+| `npm run gen:mdui` | 重新生成 `src/vendor/mdui.js`（按组件清单打包的 mdui 子集） |
 
 > 两个 verify 的基线固定为 `scripts/lib/baseline.mjs` 中的 `PRE_REFACTOR_REF`（重构前最后一个手写单体提交），因此**可长期复跑**；不会因为后续提交而漂移成「自己比自己」。可用 `--ref=<commit>` / `--baseline=<file>` 覆盖。
 
@@ -226,6 +228,20 @@ npm run package:ci       # 非交互（--yes）
 - 旧包默认保留，需要清理加 `--clean`（避免误删历史产物）。
 - `style.css` 现在会进包（旧脚本漏了它，导致加载动画样式 404）。
 - 包内布局：`assets/webview/{loader.js,workspace.html,style.css,dist/*}`，与 `loader.js` 的相对引用一致。
+
+### 内联大资源与体积控制
+
+`dist/CUELoader.user.js`（以及 `cuel.min.js`）会把 vendor、样式、图片、字体全部内联在一个文件里，
+APK 和升级包都带上它，改这些资源前先看体积：
+
+| 资源 | 位置 | 现状与约束 |
+| --- | --- | --- |
+| 更新弹窗横幅 | `src/ui/assets/update-banner.js` | 1020x1440 WebP q85（44KB，base64 59KB），由 1360x1920 PNG 转码；**不要再放回 PNG**（原 274KB / base64 366KB） |
+| Material Icons 字体 | `src/ui/assets/material-icons.js` | woff2 子集，仅保留 `icon="..."` 用到的图标及连字（1.3KB，原全量 128KB）；新增图标必须重新生成：`python scripts/gen-icon-font.py <完整 material-icons.woff2>`（需 `pip install fonttools brotli`），`npm run test:icons` 会拦住漏生成的图标 |
+| mdui | `src/vendor/mdui.js` | 按需打包的子集（157KB，原全量 402KB），源清单（组件 / 全局函数）在 `scripts/gen-mdui.mjs` 顶部；新增 `mdui-*` 标签或 `mdui.*` 调用后执行 `npm run gen:mdui`（依赖 devDependencies 里的 `mdui@2.1.5`） |
+
+生成物（`update-banner.js` 的 base64、`material-icons.js`、`vendor/mdui.js`）都可以入库，但只能由脚本/转码产生；
+替换素材时保持「WebP + 子集字体 + mdui 子集」这三层优化，不要回退成全量资源。`src/vendor/base64.js` 是 `js-base64`，体积很小无需处理。
 
 ### 同步 cuel.min.js 到 CUE-Player（云端分发点）
 
