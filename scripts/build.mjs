@@ -29,7 +29,8 @@ const MIN_BN = argv.has("--min");
 
 // CUELoader 的 userscript 头 + 两个 vendor（原样拼在入口文件前面，不参与模块转换）
 const CUEL_BANNER_FILES = ["src/meta.txt", "src/vendor/base64.js", "src/vendor/mdui.js"];
-const readCuelBanner = () => CUEL_BANNER_FILES.map(read).join("\n") + "\n";
+// 源文件在 Windows 上会被 checkout 成 CRLF，统一成 LF，保证跨平台产物逐字节一致
+const readCuelBanner = () => CUEL_BANNER_FILES.map((f) => read(f).replace(/\r\n/g, "\n")).join("\n") + "\n";
 
 const cuelCommon = {
     entryPoints: ["src/index.js"],
