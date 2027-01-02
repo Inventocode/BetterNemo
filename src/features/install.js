@@ -22,10 +22,19 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
          * @returns {Function} 取消注册的函数
          */
         onStart: callback => {
-            let lastValue = heart.runtime_data?.run_status;
+            const readStatus = () => {
+                const data = heart.runtime_data;
+                if (!data) return undefined;
+                if (typeof data.is_running === "function") return data.is_running();
+                if (typeof data.run_status === "number") return data.run_status === 0;
+                if (typeof data.run_status === "boolean") return data.run_status;
+                if (typeof data.running === "boolean") return data.running;
+                return undefined;
+            };
+            let lastValue = readStatus();
             const timer = setInterval(() => {
-                const current = heart.runtime_data?.run_status;
-                if (current === 0 && lastValue !== 0) {
+                const current = readStatus();
+                if (current === true && lastValue !== true) {
                     callback(current);
                 }
                 lastValue = current;
@@ -39,10 +48,19 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
          * @returns {Function} 取消注册的函数
          */
         onStop: callback => {
-            let lastValue = heart.runtime_data?.run_status;
+            const readStatus = () => {
+                const data = heart.runtime_data;
+                if (!data) return undefined;
+                if (typeof data.is_running === "function") return data.is_running();
+                if (typeof data.run_status === "number") return data.run_status === 0;
+                if (typeof data.run_status === "boolean") return data.run_status;
+                if (typeof data.running === "boolean") return data.running;
+                return undefined;
+            };
+            let lastValue = readStatus();
             const timer = setInterval(() => {
-                const current = heart.runtime_data?.run_status;
-                if (current === 1 && lastValue !== 1) {
+                const current = readStatus();
+                if (current === false && lastValue === true) {
                     callback(current);
                 }
                 lastValue = current;
@@ -267,6 +285,8 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
                         },
                     };
                 });
+            // 通知宿主侧积木目录（KN Next 的 blocks.get 校验需要认识扩展积木类型）
+            adapter.registerHostBlocks(ext);
             /**
              * 生成参数值的 XML 片段
              * 根据参数类型自动生成对应的 shadow block
@@ -320,7 +340,7 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
                 return `<block type="${blockType}"${gap ? ` gap="${gap}"` : ""}>${valuesXml}</block>`;
             }
             // KN扩展标题&删除按钮
-            if (env === ENV.KN) {
+            if (env === ENV.KN && Blockly?.mainWorkspace) {
                 function createSvg(name, attrs) {
                     let d = "xlink:";
                     void 0 === attrs && (attrs = {});
@@ -382,11 +402,17 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
                 });
             }
             // 生成工具箱 XML 列表（仅编辑器需要；播放器没有工具箱）
+            // KN Next（knn）的 Blink 没有旧 KN 的 flyout 标题/删除按钮实现，只放积木与标签。
+            const keepKnButtons = hasBlockEditor && env !== ENV.KNN;
             ext._toolboxXmls = hasBlockEditor
                 ? [
-                      textToXml(`<button type="${ext.type}" callbackkey="${ext.type}" position="fixed" top="0" height="64px" width="calc(100% - 30px)">`),
-                      textToXml(`<button type="blank_title" callbackkey="blank_title" height="40px" width="100%"/>`),
-                      textToXml(`<button type="${ext.type}_remove_button" callbackkey="flyout_remove_button" position="fixed" height="24px" width="24px" top="20" right="8"/>`),
+                      ...(keepKnButtons
+                          ? [
+                                textToXml(`<button type="${ext.type}" callbackkey="${ext.type}" position="fixed" top="0" height="64px" width="calc(100% - 30px)">`),
+                                textToXml(`<button type="blank_title" callbackkey="blank_title" height="40px" width="100%"/>`),
+                                textToXml(`<button type="${ext.type}_remove_button" callbackkey="flyout_remove_button" position="fixed" height="24px" width="24px" top="20" right="8"/>`),
+                            ]
+                          : []),
                       ...ext.toolbox
                           .map(item => {
                               switch (item.type) {
@@ -418,7 +444,6 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
             registerExtensionStatements(ext);
             // 等待 heart / registry 初始化完成（播放器早期可能尚未就绪）
             while (!heart?.registry?.domain_function) await new Promise(resolve => requestAnimationFrame(resolve));
-            const registry = heart.registry;
             /**
              * 注册 domain function 到 heart registry
              * 使 block 能够在运行时被调用
@@ -426,9 +451,7 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
              * @param {Function} func - 执行函数
              */
             function regDomainFunction(name, func) {
-                registry.domain_function[name] = func;
-                registry.domain_function_list.push(func);
-                registry.domain_function_index[name] = registry.domain_function_types.push(name) - 1;
+                adapter.registerDomainFunction(heart, name, func);
             }
             // 注册所有 blocks 的 domain function
             ext._blocks.forEach(block => {
@@ -492,25 +515,8 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
             });
             // 注册 action 类型的辅助函数
             function regAction(id) {
-                registry.register_action_type({
-                    namespace: "",
-                    id: id,
-                });
-                registry.register({
-                    namespace: "",
-                    id: id,
-                    respond: {
-                        to_action: {
-                            namespace: "",
-                            id: id,
-                        },
-                        type: "action",
-                        async: false,
-                        entity_specific: false,
-                        trigger_function: (...args) => {
-                            log(id, "trigger", ...args);
-                        },
-                    },
+                adapter.registerAction(heart, id, (...args) => {
+                    log(id, "trigger", ...args);
                 });
             }
             // 注册所有 events 的 domain function
@@ -520,6 +526,16 @@ import { isTurboWarpSource, translateTurboWarp } from "./turbowarp.js";
                     event.params.forEach(param => {
                         const paramBlockType = `ext_${ext.type}_${event.type}__event_param__${param.type}`;
                         regDomainFunction(paramBlockType, async (_, __, ___, utils) => {
+                            // KN Next 的 interpreter internals 直接提供 get_action_parameter
+                            if (typeof utils?.get_action_parameter === "function") {
+                                const value = await utils.get_action_parameter(param.type);
+                                if (value !== undefined) return value;
+                                // 值尚未写入时回到轮询，避免事件刚触发时取到空
+                                while (utils.get_action_parameter(param.type) === undefined) {
+                                    await new Promise(resolve => requestAnimationFrame(resolve));
+                                }
+                                return utils.get_action_parameter(param.type);
+                            }
                             log(utils.runtime_manager);
                             const getActionParam = () => utils.runtime_manager.interpreters[Object.keys(utils.runtime_manager.interpreters).find(key => key.startsWith("__action_responder_interpreter__"))].action_parameters;
                             while (!getActionParam()) await new Promise(resolve => requestAnimationFrame(resolve));

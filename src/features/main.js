@@ -58,7 +58,7 @@ async function main() {
 
     if (isEnv(ENV.BN)) betterNemo();
 
-    (async () => {
+    if (adapter.needsCompilerInjection()) (async () => {
         // 网页播放器的 heart 早期可能尚未挂上 runtime_manager，异步创建完成后可从 get_runtime_manager 取到
         while (!(heart?.runtime_manager || heart?.get_runtime_manager?.())?.run_mgr)
             await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -68,7 +68,7 @@ async function main() {
             await new Promise((resolve) => requestAnimationFrame(resolve));
     })();
 
-    (async () => {
+    if (adapter.supportsRunManager()) (async () => {
         while (!(heart?.runtime_manager || heart?.get_runtime_manager?.())?.run_mgr?.send_action)
             await new Promise((resolve) => requestAnimationFrame(resolve));
         const rm = heart.runtime_manager || heart.get_runtime_manager();

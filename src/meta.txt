@@ -11,6 +11,8 @@
 // @match        https://player.codemao.cn/new/*
 // @match        https://kn.codemao.cn/player*
 // @match        https://kn.codemao.cn/view*
+// @match        https://knn.pickcat.dao3.fun/editor*
+// @run-at       document-start
 // @grant        none
 // ==/UserScript==
 

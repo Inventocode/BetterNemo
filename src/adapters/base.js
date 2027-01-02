@@ -20,6 +20,91 @@ export class Adapter {
     }
 
     /**
+     * 注册扩展积木的 domain function。默认实现对应旧 KN / BN 的 registry 结构
+     * （heart.registry.domain_function[name] 等）；KN Next 等新宿主由 adapter 覆写。
+     * @param {any} stillHeart adapter 眼中的 heart 对象
+     * @param {string} name 积木 type
+     * @param {Function} func 解释器函数
+     */
+    registerDomainFunction(stillHeart, name, func) {
+        const registry = stillHeart?.registry;
+        if (!registry) return;
+        registry.domain_function[name] = func;
+        registry.domain_function_list.push(func);
+        registry.domain_function_index[name] = registry.domain_function_types.push(name) - 1;
+    }
+
+    /**
+     * 注册扩展事件对应的 action 与 responder。默认实现对应旧 KN / BN 结构。
+     * @param {any} stillHeart adapter 眼中的 heart 对象
+     * @param {string} id 事件积木 type
+     * @param {Function} triggerFunction 旧宿主 responder 上的调试回调
+     */
+    registerAction(stillHeart, id, triggerFunction) {
+        const registry = stillHeart?.registry;
+        if (!registry) return;
+        registry.register_action_type({ namespace: "", id });
+        registry.register({
+            namespace: "",
+            id,
+            respond: {
+                to_action: { namespace: "", id },
+                type: "action",
+                async: false,
+                entity_specific: false,
+                trigger_function: triggerFunction,
+            },
+        });
+    }
+
+    /**
+     * 通知宿主侧积木目录（如 KN Next 的 blocks.get 校验）登记扩展积木定义。
+     * @param {any} ext 扩展对象（含 _blocks / events）
+     */
+    registerHostBlocks(ext) {}
+
+    /**
+     * 宿主的 host 积木目录是否需要额外清理（扩展卸载时调用）。
+     * @param {string} extType 扩展 type
+     */
+    unregisterHostBlocks(extType) {}
+
+    /**
+     * 宿主是否有旧版 run_mgr（OptiCompiler / ConfigApi）。KN Next 的 RuntimeManager 直接管理运行时，
+     * main.js 里针对 run_mgr 的编译器注入 / send_action 包装需要据此跳过。
+     * @returns {boolean}
+     */
+    supportsRunManager() {
+        return true;
+    }
+
+    /**
+     * 扩展是否需要在宿主运行时内注册（保留旧 host 需要的编译器注入标记）。
+     * @returns {boolean}
+     */
+    needsCompilerInjection() {
+        return true;
+    }
+
+    /**
+     * 保存/加载作品时改写 fetch 请求（KN Next 的扩展数据走 fetch JSON，而不是 XHR/七牛）。
+     * @param {{url: string, method: string, bodyText: string|null, getWorkExtPayload: () => any, error: Function}} ctx
+     * @returns {Promise<{body?: string}|undefined>|{body?: string}|undefined}
+     */
+    prepareFetchRequest(ctx) {
+        return undefined;
+    }
+
+    /**
+     * 处理 fetch 响应（from KNN 的扩展数据恢复等）。
+     * @param {{url: string, method: string, response: Response, installWorkExtData: Function, error: Function}} ctx
+     * @returns {Promise<Response|undefined>|Response|undefined}
+     */
+    handleFetchResponse(ctx) {
+        return undefined;
+    }
+
+    /**
      * 刷新 Blockly 工具箱（挂载扩展分类节点）。
      */
     async reloadToolbox() {}

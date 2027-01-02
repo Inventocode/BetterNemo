@@ -626,7 +626,23 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
 }
 `;
 
-const CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, moreMenu, toast, fixes };
+// ---------- 10. KN Next（knn）：顶部「扩展」下拉菜单 ----------
+// 触发按钮直接复用宿主顶部栏的 .kn-btn--header-slot，下拉复用 .kn-menu / .kn-menu__item / .kn-menu__list，
+// 颜色、圆角、阴影、字体全部走 KN Next 自己的 --B1/--T3/--S2/--kn-font-sans 变量，保证与「文件」菜单一致。
+const knn = `
+.cuel-knn-menu {position: relative;display: inline-flex;align-items: center;height: var(--header-height, 52px);flex-shrink: 0;}
+.cuel-knn-menu__trigger svg {display: block;width: 24px;height: 24px;flex-shrink: 0;}
+.cuel-knn-menu__dropdown.kn-menu {position: absolute;top: calc(100% + 2px);left: -4px;display: none;min-width: 168px;max-width: 260px;background: var(--B1, #f5f9ff);color: var(--T3, #51628c);box-shadow: var(--S2, 0 2px 8px rgba(41, 36, 99, 0.25));border-radius: 8px;padding: 6px 0;z-index: calc(var(--z-menu, 200) + 20);font-family: var(--kn-font-sans, inherit);outline: none;overflow: visible;}
+.cuel-knn-menu.is-open .cuel-knn-menu__dropdown {display: block;}
+.cuel-knn-menu__dropdown .kn-menu__list {max-height: calc(100vh - 80px);}
+.cuel-knn-menu__item {width: 100%;}
+.cuel-knn-menu__item .kn-menu__item-main {gap: 12px;}
+.cuel-knn-menu__icon {display: inline-flex;align-items: center;justify-content: center;flex-shrink: 0;width: 18px;height: 18px;color: inherit;}
+.cuel-knn-menu__icon svg {display: block;width: 18px;height: 18px;}
+.cuel-knn-menu__proxy {display: none !important;}
+`;
+
+const CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, moreMenu, toast, fixes, knn };
 /** 默认随脚本启动注入的块（toast 依赖 ant-message，按环境由 toast 自己按需注入） */
 const DEFAULT_CHUNKS = ["base", "blockSearch", "updateDialog", "extDialog", "shop", "fixes"];
 

@@ -11,6 +11,8 @@
 // @match        https://player.codemao.cn/new/*
 // @match        https://kn.codemao.cn/player*
 // @match        https://kn.codemao.cn/view*
+// @match        https://knn.pickcat.dao3.fun/editor*
+// @run-at       document-start
 // @grant        none
 // ==/UserScript==
 
@@ -49,6 +51,7 @@
     KITTEN4_PLAYER: "kitten4-p",
     KN: "kn",
     KN_PLAYER: "kn-p",
+    KNN: "knn",
     BN: "bn",
     BN_PLAYER: "bn-p",
     CCN: "ccn",
@@ -64,6 +67,7 @@
     if (/^(?:(?:test|dev)-)?nemo\.codemao\.cn$/.test(location.hostname) && /^\/w(?:\/|$)/.test(location.pathname)) return ENV.BN_PLAYER;
     if (location.host.split(".")[0] === ENV.KN && location.pathname.startsWith("/player")) return ENV.KN_PLAYER;
     if (location.hostname === "cue-p.pages.dev") return ENV.KN_PLAYER;
+    if (location.hostname === "knn.pickcat.dao3.fun" || /^knn\./.test(location.hostname)) return ENV.KNN;
     if (["neko.codemao.cn", "kn.nct-test.com"].includes(location.hostname) || location.hostname.endsWith("kn.codemao.cn")) return ENV.KN;
     if (/^(?:(?:test|dev)-)?player\.codemao\.cn$/.test(location.hostname)) {
       if (/^\/new(?:\/|$)/.test(location.pathname)) return ENV.KITTEN4_PLAYER;
@@ -122,7 +126,12 @@
     template.innerHTML = text;
     return template.content;
   }
-  function addStyle(style) {
+  var pendingStyles = [];
+  var styleFlushBound = false;
+  function flushPendingStyles() {
+    while (pendingStyles.length) addStyle(pendingStyles.shift());
+  }
+  function addStyleNow(style) {
     const existing = document.getElementById(SCRIPT_NAME + "-style");
     if (existing) {
       existing.textContent += style;
@@ -132,6 +141,17 @@
       styleElement.id = SCRIPT_NAME + "-style";
       document.head.appendChild(styleElement);
     }
+  }
+  function addStyle(style) {
+    if (!document.head) {
+      pendingStyles.push(style);
+      if (!styleFlushBound) {
+        styleFlushBound = true;
+        document.addEventListener("DOMContentLoaded", flushPendingStyles, { once: true });
+      }
+      return;
+    }
+    addStyleNow(style);
   }
   var Storage = class {
     constructor(namespace) {
@@ -812,7 +832,19 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     overflow: hidden;
 }
 `;
-  var CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, moreMenu, toast, fixes };
+  var knn = `
+.cuel-knn-menu {position: relative;display: inline-flex;align-items: center;height: var(--header-height, 52px);flex-shrink: 0;}
+.cuel-knn-menu__trigger svg {display: block;width: 24px;height: 24px;flex-shrink: 0;}
+.cuel-knn-menu__dropdown.kn-menu {position: absolute;top: calc(100% + 2px);left: -4px;display: none;min-width: 168px;max-width: 260px;background: var(--B1, #f5f9ff);color: var(--T3, #51628c);box-shadow: var(--S2, 0 2px 8px rgba(41, 36, 99, 0.25));border-radius: 8px;padding: 6px 0;z-index: calc(var(--z-menu, 200) + 20);font-family: var(--kn-font-sans, inherit);outline: none;overflow: visible;}
+.cuel-knn-menu.is-open .cuel-knn-menu__dropdown {display: block;}
+.cuel-knn-menu__dropdown .kn-menu__list {max-height: calc(100vh - 80px);}
+.cuel-knn-menu__item {width: 100%;}
+.cuel-knn-menu__item .kn-menu__item-main {gap: 12px;}
+.cuel-knn-menu__icon {display: inline-flex;align-items: center;justify-content: center;flex-shrink: 0;width: 18px;height: 18px;color: inherit;}
+.cuel-knn-menu__icon svg {display: block;width: 18px;height: 18px;}
+.cuel-knn-menu__proxy {display: none !important;}
+`;
+  var CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, moreMenu, toast, fixes, knn };
   var DEFAULT_CHUNKS = ["base", "blockSearch", "updateDialog", "extDialog", "shop", "fixes"];
   var injected = /* @__PURE__ */ new Set();
   function ensureStyles(...names) {
@@ -897,6 +929,85 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
      */
     async getHeart() {
       return false;
+    }
+    /**
+     * 注册扩展积木的 domain function。默认实现对应旧 KN / BN 的 registry 结构
+     * （heart.registry.domain_function[name] 等）；KN Next 等新宿主由 adapter 覆写。
+     * @param {any} stillHeart adapter 眼中的 heart 对象
+     * @param {string} name 积木 type
+     * @param {Function} func 解释器函数
+     */
+    registerDomainFunction(stillHeart, name, func) {
+      const registry2 = stillHeart?.registry;
+      if (!registry2) return;
+      registry2.domain_function[name] = func;
+      registry2.domain_function_list.push(func);
+      registry2.domain_function_index[name] = registry2.domain_function_types.push(name) - 1;
+    }
+    /**
+     * 注册扩展事件对应的 action 与 responder。默认实现对应旧 KN / BN 结构。
+     * @param {any} stillHeart adapter 眼中的 heart 对象
+     * @param {string} id 事件积木 type
+     * @param {Function} triggerFunction 旧宿主 responder 上的调试回调
+     */
+    registerAction(stillHeart, id, triggerFunction) {
+      const registry2 = stillHeart?.registry;
+      if (!registry2) return;
+      registry2.register_action_type({ namespace: "", id });
+      registry2.register({
+        namespace: "",
+        id,
+        respond: {
+          to_action: { namespace: "", id },
+          type: "action",
+          async: false,
+          entity_specific: false,
+          trigger_function: triggerFunction
+        }
+      });
+    }
+    /**
+     * 通知宿主侧积木目录（如 KN Next 的 blocks.get 校验）登记扩展积木定义。
+     * @param {any} ext 扩展对象（含 _blocks / events）
+     */
+    registerHostBlocks(ext) {
+    }
+    /**
+     * 宿主的 host 积木目录是否需要额外清理（扩展卸载时调用）。
+     * @param {string} extType 扩展 type
+     */
+    unregisterHostBlocks(extType) {
+    }
+    /**
+     * 宿主是否有旧版 run_mgr（OptiCompiler / ConfigApi）。KN Next 的 RuntimeManager 直接管理运行时，
+     * main.js 里针对 run_mgr 的编译器注入 / send_action 包装需要据此跳过。
+     * @returns {boolean}
+     */
+    supportsRunManager() {
+      return true;
+    }
+    /**
+     * 扩展是否需要在宿主运行时内注册（保留旧 host 需要的编译器注入标记）。
+     * @returns {boolean}
+     */
+    needsCompilerInjection() {
+      return true;
+    }
+    /**
+     * 保存/加载作品时改写 fetch 请求（KN Next 的扩展数据走 fetch JSON，而不是 XHR/七牛）。
+     * @param {{url: string, method: string, bodyText: string|null, getWorkExtPayload: () => any, error: Function}} ctx
+     * @returns {Promise<{body?: string}|undefined>|{body?: string}|undefined}
+     */
+    prepareFetchRequest(ctx) {
+      return void 0;
+    }
+    /**
+     * 处理 fetch 响应（from KNN 的扩展数据恢复等）。
+     * @param {{url: string, method: string, response: Response, installWorkExtData: Function, error: Function}} ctx
+     * @returns {Promise<Response|undefined>|Response|undefined}
+     */
+    handleFetchResponse(ctx) {
+      return void 0;
     }
     /**
      * 刷新 Blockly 工具箱（挂载扩展分类节点）。
@@ -1436,6 +1547,1215 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
   };
   var knPlayer = new KnPlayerAdapter();
 
+  // src/adapters/knn.js
+  var CUE_EXT_KEY = "cueloader";
+  var INSTALL_WAIT_MS = 3e3;
+  var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var heartReadyPromise = null;
+  var originalRegister = null;
+  var originalRegisterActionType = null;
+  var dummyHeart = null;
+  var dummyRegistry = null;
+  var dummyRuntimeManager = null;
+  var dummyEventBus = null;
+  var latestRegistry = null;
+  var latestRuntimeManager = null;
+  var latestRuntimeData = null;
+  var pendingDomains = /* @__PURE__ */ new Map();
+  var pendingActions = /* @__PURE__ */ new Map();
+  var registryStates = /* @__PURE__ */ new WeakMap();
+  function defineHidden(obj, key, value) {
+    try {
+      Object.defineProperty(obj, key, { value, writable: true, configurable: true });
+    } catch (e) {
+    }
+  }
+  function installLegacyBlinkExtensions() {
+    try {
+      const extensions = window.Blockly?.extensions;
+      if (!extensions || typeof extensions.register !== "function") return;
+      if (extensions.extensions && extensions.extensions.text_quotes) return;
+      extensions.register("text_quotes", function() {
+      });
+    } catch (e) {
+    }
+  }
+  function findLoadedChunkUrl(prefix) {
+    const re = new RegExp(`/assets/${prefix}-[A-Za-z0-9_-]+\\.js`);
+    const candidates = [];
+    try {
+      for (const entry of performance.getEntriesByType("resource")) candidates.push(entry.name);
+    } catch (e) {
+    }
+    try {
+      for (const el of document.querySelectorAll("script[src],link[href]")) {
+        const url = el.src || el.href || "";
+        if (url) candidates.push(url);
+      }
+    } catch (e) {
+    }
+    for (const url of candidates) {
+      const test = new RegExp(`/assets/${prefix}-[A-Za-z0-9_-]+\\.js(?:[?#]|$)`);
+      if (test.test(url)) return url.split(/[?#]/)[0];
+    }
+    return "";
+  }
+  var sourceTextCache = /* @__PURE__ */ new Map();
+  async function fetchSourceText(url) {
+    if (sourceTextCache.has(url)) return sourceTextCache.get(url);
+    const promise = (async () => {
+      try {
+        const res = await window.fetch(url);
+        if (!res.ok) return "";
+        return await res.text();
+      } catch (e) {
+        return "";
+      }
+    })();
+    sourceTextCache.set(url, promise);
+    return promise;
+  }
+  async function discoverChunkUrl(prefix) {
+    const direct = findLoadedChunkUrl(prefix);
+    if (direct) return direct;
+    const re = new RegExp(`/assets/${prefix}-[A-Za-z0-9_-]+\\.js`);
+    const sources = [];
+    try {
+      for (const entry2 of performance.getEntriesByType("resource")) {
+        if (/\/assets\/(?:index|kn-main|kn-catalog|EditorApp)-[A-Za-z0-9_-]+\.js(?:[?#]|$)/.test(entry2.name)) sources.push(entry2.name);
+      }
+    } catch (e) {
+    }
+    try {
+      for (const el of document.querySelectorAll('script[type="module"][src]')) sources.push(el.src);
+    } catch (e) {
+    }
+    for (const src of sources) {
+      const text = await fetchSourceText(src);
+      if (!text) continue;
+      const match = text.match(re);
+      if (match) return new URL(match[0], location.origin).href;
+    }
+    const html = await fetchSourceText(location.origin + "/");
+    const entry = html && html.match(/\/assets\/index-[A-Za-z0-9_-]+\.js/);
+    if (entry) {
+      const text = await fetchSourceText(new URL(entry[0], location.origin).href);
+      const match = text && text.match(re);
+      if (match) return new URL(match[0], location.origin).href;
+    }
+    return "";
+  }
+  async function waitForChunkUrl(prefix, timeout = 2e4) {
+    const started = Date.now();
+    let nextDiscover = 0;
+    while (Date.now() - started < timeout) {
+      if (Date.now() >= nextDiscover) {
+        nextDiscover = Date.now() + 400;
+        const direct = findLoadedChunkUrl(prefix);
+        if (direct) return direct;
+        const url = await discoverChunkUrl(prefix);
+        if (url) return url;
+      }
+      await wait(100);
+    }
+    return "";
+  }
+  var blinkLoadPromise = null;
+  function ensureBlinkLoaded() {
+    if (window.Blockly) {
+      installLegacyBlinkExtensions();
+      return Promise.resolve(true);
+    }
+    if (blinkLoadPromise) return blinkLoadPromise;
+    blinkLoadPromise = (async () => {
+      try {
+        const url = await waitForChunkUrl("blink-native-fields", 12e3);
+        if (!url) return false;
+        await import(url);
+        for (let i2 = 0; i2 < 100 && !window.Blockly; i2++) await wait(20);
+        if (window.Blockly) installLegacyBlinkExtensions();
+        return !!window.Blockly;
+      } catch (e) {
+        error("预加载 KN Next Blink 失败", e);
+        return false;
+      }
+    })().then((result) => {
+      if (!result) blinkLoadPromise = null;
+      return result;
+    });
+    return blinkLoadPromise;
+  }
+  var catalogModulePromise = null;
+  async function getCatalogModule() {
+    if (!catalogModulePromise) {
+      catalogModulePromise = (async () => {
+        const url = await waitForChunkUrl("kn-catalog", 15e3);
+        if (!url) return null;
+        try {
+          return await import(url);
+        } catch (e) {
+          error("读取 KN Next 积木目录 chunk 失败", e);
+          return null;
+        }
+      })();
+    }
+    return catalogModulePromise;
+  }
+  function findContentHashFunction(namespace) {
+    if (!namespace) return null;
+    for (const value of Object.values(namespace)) {
+      if (typeof value !== "function") continue;
+      let source = "";
+      try {
+        source = Function.prototype.toString.call(value);
+      } catch (e) {
+        continue;
+      }
+      if (source.includes("contentHash") && source.includes("candidate") && source.includes("canonical")) return value;
+    }
+    return null;
+  }
+  async function computeContentHash(document2) {
+    const namespace = await getCatalogModule();
+    const fn = findContentHashFunction(namespace);
+    if (!fn) return "";
+    try {
+      const result = fn(document2);
+      if (typeof result === "string") return result;
+      return result && result.contentHash || "";
+    } catch (e) {
+      error("KN Next 重算 contentHash 失败", e);
+      return "";
+    }
+  }
+  function buildResponder(id, triggerFunction) {
+    return {
+      namespace: "",
+      id,
+      respond: {
+        to_action: { namespace: "", id },
+        type: "action",
+        async: false,
+        entity_specific: false,
+        trigger_function: triggerFunction
+      }
+    };
+  }
+  function rememberRegistry(registry2) {
+    if (registry2) latestRegistry = registry2;
+  }
+  function applyPendingToRegistry(registry2) {
+    if (!registry2 || !originalRegister) return;
+    let state = registryStates.get(registry2);
+    if (!state) {
+      state = { domains: /* @__PURE__ */ new Map(), actions: /* @__PURE__ */ new Map() };
+      registryStates.set(registry2, state);
+    }
+    for (const [id, func] of pendingDomains) {
+      if (state.domains.get(id) === func) continue;
+      try {
+        originalRegister.call(registry2, { namespace: "", id, domain_function: func });
+        state.domains.set(id, func);
+      } catch (e) {
+        error("KN Next 注册扩展积木失败", id, e);
+      }
+    }
+    for (const [id, triggerFunction] of pendingActions) {
+      if (state.actions.get(id) === triggerFunction) continue;
+      try {
+        if (!state.actions.has(id) && typeof originalRegisterActionType === "function") {
+          originalRegisterActionType.call(registry2, { namespace: "", id });
+        }
+        originalRegister.call(registry2, buildResponder(id, triggerFunction));
+        state.actions.set(id, triggerFunction);
+      } catch (e) {
+        error("KN Next 注册扩展事件失败", id, e);
+      }
+    }
+  }
+  function patchRegistryPrototype(registryProto) {
+    if (!registryProto) return;
+    originalRegister = registryProto.__cuelKnnOriginalRegister || registryProto.register;
+    originalRegisterActionType = registryProto.__cuelKnnOriginalAction || registryProto.register_action_type;
+    if (registryProto.__cuelKnnPatched) return;
+    registryProto.register = function(entry) {
+      rememberRegistry(this);
+      applyPendingToRegistry(this);
+      return originalRegister.call(this, entry);
+    };
+    registryProto.register_action_type = function(entry) {
+      rememberRegistry(this);
+      applyPendingToRegistry(this);
+      return originalRegisterActionType.call(this, entry);
+    };
+    defineHidden(registryProto, "__cuelKnnOriginalRegister", originalRegister);
+    defineHidden(registryProto, "__cuelKnnOriginalAction", originalRegisterActionType);
+    defineHidden(registryProto, "__cuelKnnPatched", true);
+  }
+  function patchRuntimeManagerPrototype(rmProto) {
+    if (!rmProto) return;
+    for (const key of Object.getOwnPropertyNames(rmProto)) {
+      if (key === "constructor") continue;
+      const desc = Object.getOwnPropertyDescriptor(rmProto, key);
+      if (!desc || typeof desc.value !== "function") continue;
+      const orig = desc.value;
+      if (orig.__cuelKnnWrapped) continue;
+      const wrapped = function(...args) {
+        if (this && this !== dummyRuntimeManager) {
+          latestRuntimeManager = this;
+          if (this.data) latestRuntimeData = this.data;
+        }
+        return orig.apply(this, args);
+      };
+      defineHidden(wrapped, "__cuelKnnWrapped", true);
+      try {
+        Object.defineProperty(rmProto, key, { value: wrapped, writable: true, configurable: true });
+      } catch (e) {
+      }
+    }
+  }
+  function createHeartFacade() {
+    const registryView = {
+      domain_function: {},
+      domain_function_list: [],
+      domain_function_types: [],
+      domain_function_index: {}
+    };
+    return {
+      get registry() {
+        return registryView;
+      },
+      get runtime_manager() {
+        return latestRuntimeManager || dummyRuntimeManager;
+      },
+      get_runtime_manager() {
+        return latestRuntimeManager || dummyRuntimeManager;
+      },
+      get runtime_data() {
+        return latestRuntimeData || latestRuntimeManager?.data || dummyRuntimeManager?.data || null;
+      },
+      get_runtime_data() {
+        return this.runtime_data;
+      },
+      get_event_bus() {
+        return latestRuntimeManager?.events || latestRuntimeManager?.event_bus || dummyEventBus;
+      },
+      get_registry() {
+        return latestRegistry || dummyRegistry;
+      },
+      get_statistics() {
+        return dummyHeart?.get_statistics?.();
+      }
+    };
+  }
+  async function setupHeartRuntime() {
+    if (heartReadyPromise) return heartReadyPromise;
+    heartReadyPromise = (async () => {
+      const stageUrl = await waitForChunkUrl("kn-stage-shared", 2e4);
+      if (!stageUrl) throw new Error("等待 kn-stage-shared chunk 超时");
+      const namespace = await import(stageUrl);
+      let factoryWrapper;
+      for (const value of Object.values(namespace)) {
+        if (value && typeof value.new_heart === "function") {
+          factoryWrapper = value;
+          break;
+        }
+      }
+      if (!factoryWrapper) throw new Error("kn-stage-shared 中未找到 new_heart");
+      dummyHeart = factoryWrapper.new_heart({ version: 1 });
+      dummyRegistry = dummyHeart.get_registry();
+      dummyRuntimeManager = dummyHeart.get_runtime_manager();
+      dummyEventBus = dummyHeart.get_event_bus?.();
+      latestRuntimeData = dummyRuntimeManager?.data || dummyHeart.get_runtime_data?.() || null;
+      patchRegistryPrototype(Object.getPrototypeOf(dummyRegistry));
+      patchRuntimeManagerPrototype(Object.getPrototypeOf(dummyRuntimeManager));
+      setHeart(createHeartFacade());
+      log("KN Next heart 运行时已接入");
+      return true;
+    })();
+    try {
+      return await heartReadyPromise;
+    } catch (e) {
+      heartReadyPromise = null;
+      throw e;
+    }
+  }
+  var hostBlockEntries = /* @__PURE__ */ new Map();
+  var hostOpDescriptors = /* @__PURE__ */ new Map();
+  var modernBlockShapes = /* @__PURE__ */ new Map();
+  var mapGetPatched = false;
+  var hostBlockMaps = /* @__PURE__ */ new WeakSet();
+  var paletteNodeMaps = /* @__PURE__ */ new WeakSet();
+  var opTableMaps = /* @__PURE__ */ new WeakSet();
+  var callsMaps = /* @__PURE__ */ new WeakSet();
+  var originalMapGet = null;
+  var originalMapHas = null;
+  var originalMapEntries = null;
+  var originalMapIterator = null;
+  var originalMapForEach = null;
+  function isHostBlockMap(map) {
+    if (!map || typeof map.values !== "function") return false;
+    if (hostBlockMaps.has(map)) return true;
+    let inspected = 0;
+    for (const value of map.values()) {
+      if (value && typeof value === "object" && value.definition && typeof value.opcode === "string" && value.definition.type === value.opcode) {
+        hostBlockMaps.add(map);
+        return true;
+      }
+      if (++inspected >= 16) break;
+    }
+    return false;
+  }
+  function isPaletteNodeMap(map) {
+    if (!map || typeof map.values !== "function") return false;
+    if (paletteNodeMaps.has(map)) return true;
+    let inspected = 0;
+    for (const value of map.values()) {
+      if (value && typeof value === "object" && typeof value.op === "string" && Array.isArray(value.editable) && Array.isArray(value.inputs) && Array.isArray(value.statements)) {
+        paletteNodeMaps.add(map);
+        return true;
+      }
+      if (++inspected >= 12) break;
+    }
+    return false;
+  }
+  function isCallsMap(map) {
+    if (!map || typeof map.values !== "function") return false;
+    if (callsMaps.has(map)) return true;
+    let inspected = 0;
+    for (const value of map.values()) {
+      if (value && typeof value === "object" && typeof value.opcode === "string" && value.signature && ("menus" in value || "operation" in value || "statementBody" in value)) {
+        callsMaps.add(map);
+        return true;
+      }
+      if (++inspected >= 8) break;
+    }
+    return false;
+  }
+  function isOpTableMap(map) {
+    if (!map || typeof map.get !== "function") return false;
+    if (opTableMaps.has(map)) return true;
+    try {
+      const probe = originalMapGet ? originalMapGet.call(map, "on.start") : void 0;
+      if (probe && typeof probe === "object" && probe.opcode === "on_running_group_activated") {
+        opTableMaps.add(map);
+        return true;
+      }
+    } catch (e) {
+    }
+    return false;
+  }
+  function* extraOpTableEntries(map) {
+    if (!hostOpDescriptors.size) return;
+    for (const [key, value] of originalMapEntries.call(hostOpDescriptors)) {
+      if (originalMapGet && originalMapGet.call(map, key) !== void 0) continue;
+      yield [key, value];
+    }
+  }
+  function makeOpTableIterator(map, baseIterator) {
+    return {
+      next() {
+        const step = baseIterator.next();
+        if (!step.done) return step;
+        if (!this._extra) this._extra = extraOpTableEntries(map);
+        const extra = this._extra.next();
+        return extra.done ? { done: true, value: void 0 } : extra;
+      },
+      [Symbol.iterator]() {
+        return this;
+      }
+    };
+  }
+  function installHostBlockPatch() {
+    if (mapGetPatched) return;
+    mapGetPatched = true;
+    originalMapGet = Map.prototype.get;
+    originalMapHas = Map.prototype.has;
+    originalMapEntries = Map.prototype.entries;
+    originalMapIterator = Map.prototype[Symbol.iterator];
+    originalMapForEach = Map.prototype.forEach;
+    Map.prototype.get = function(key) {
+      const value = originalMapGet.call(this, key);
+      if (value !== void 0 || typeof key !== "string") return value;
+      if (originalMapHas.call(hostBlockEntries, key) && isHostBlockMap(this)) return originalMapGet.call(hostBlockEntries, key);
+      if (originalMapHas.call(hostOpDescriptors, key) && isOpTableMap(this)) return originalMapGet.call(hostOpDescriptors, key);
+      if (originalMapHas.call(modernBlockShapes, key) && isPaletteNodeMap(this)) return originalMapGet.call(modernBlockShapes, key);
+      return value;
+    };
+    Map.prototype.has = function(key) {
+      if (originalMapHas.call(this, key)) return true;
+      if (typeof key !== "string") return false;
+      if (originalMapHas.call(hostBlockEntries, key) && isHostBlockMap(this)) return true;
+      if (originalMapHas.call(hostOpDescriptors, key) && (isOpTableMap(this) || isCallsMap(this))) return true;
+      if (originalMapHas.call(modernBlockShapes, key) && isPaletteNodeMap(this)) return true;
+      return false;
+    };
+    Map.prototype[Symbol.iterator] = function() {
+      if (!hostOpDescriptors.size || !isOpTableMap(this)) return originalMapIterator.call(this);
+      return makeOpTableIterator(this, originalMapIterator.call(this));
+    };
+    Map.prototype.entries = function() {
+      if (!hostOpDescriptors.size || !isOpTableMap(this)) return originalMapEntries.call(this);
+      return makeOpTableIterator(this, originalMapEntries.call(this));
+    };
+    Map.prototype.forEach = function(callback, thisArg) {
+      if (hostOpDescriptors.size && isOpTableMap(this)) {
+        for (const [key, value] of originalMapEntries.call(hostOpDescriptors)) {
+          if (originalMapGet.call(this, key) === void 0) callback.call(thisArg, value, key, this);
+        }
+      }
+      return originalMapForEach.call(this, callback, thisArg);
+    };
+  }
+  function sanitizeBlockDefinition(definition) {
+    try {
+      return JSON.parse(
+        JSON.stringify(definition, (key, value) => {
+          if (typeof value === "function") return void 0;
+          if (typeof key === "string" && key.startsWith("_")) return void 0;
+          return value;
+        })
+      );
+    } catch (e) {
+      const copy = {};
+      for (const key of Object.keys(definition || {})) {
+        if (typeof definition[key] === "function" || key.startsWith("_")) continue;
+        copy[key] = definition[key];
+      }
+      return copy;
+    }
+  }
+  function makeHostBlockEntry(type, definition, label, extType) {
+    return Object.freeze({
+      opcode: type,
+      definition,
+      execution: "handler",
+      moduleId: "cueloader",
+      moduleVersion: "1.0.0",
+      label: label || definition.message0 || type,
+      extType,
+      target: () => ({ supported: true }),
+      reference: () => void 0
+    });
+  }
+  function modernBlockType(legacyType) {
+    return legacyType.startsWith("kn2_") ? legacyType : "kn2_" + String(legacyType).replaceAll(".", "_");
+  }
+  function normalizeChecks(check) {
+    if (check === void 0 || check === null || check === true) return [];
+    return (Array.isArray(check) ? check : [check]).map((item) => String(item).toLowerCase());
+  }
+  function mapValueType(check, fallback = "unknown") {
+    const checks = normalizeChecks(check);
+    if (!checks.length) return fallback;
+    if (checks.includes("any") || checks.includes("undefined")) return "unknown";
+    if (checks.includes("array")) return checks.length === 1 ? "list" : "unknown";
+    if (checks.length === 1) {
+      if (checks[0] === "number") return "number";
+      if (checks[0] === "string") return "string";
+      if (checks[0] === "boolean") return "boolean";
+      if (checks[0] === "function") return "unknown";
+    }
+    if (checks.every((item) => ["number", "string", "boolean"].includes(item))) return "scalar";
+    return "unknown";
+  }
+  function mapOutputType(output) {
+    if (output === void 0 || output === null || output === true) return "unknown";
+    return mapValueType(output, "unknown");
+  }
+  function makeOperationDescriptor(type, definition, isEvent) {
+    const ports = [];
+    const bodies = [];
+    const seen = /* @__PURE__ */ new Set();
+    const pushPort = (name, portType) => {
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      ports.push([name, portType]);
+    };
+    let argIndex = 0;
+    while (Array.isArray(definition[`args${argIndex}`])) {
+      for (const arg of definition[`args${argIndex}`]) {
+        if (!arg || typeof arg !== "object" || !arg.name) continue;
+        switch (arg.type) {
+          case "input_value":
+            pushPort(arg.name, mapValueType(arg.check, "unknown"));
+            break;
+          case "input_statement":
+            if (!bodies.includes(arg.name)) bodies.push(arg.name);
+            break;
+          case "field_dropdown":
+          case "field_neko_dropdown": {
+            const options = arg.options?.menu_generator_advanced ?? arg.options?.menu_generator ?? arg.options;
+            pushPort(arg.name, Array.isArray(options) ? "menu" : "eventName");
+            break;
+          }
+          case "field_colour":
+            pushPort(arg.name, "colour");
+            break;
+          case "field_input":
+            pushPort(arg.name, "string");
+            break;
+          case "field_number":
+            pushPort(arg.name, "number");
+            break;
+          default:
+            break;
+        }
+      }
+      argIndex++;
+    }
+    const kind = isEvent ? "event" : definition.output !== void 0 ? "value" : "command";
+    const descriptor = {
+      opcode: type,
+      kind,
+      ports
+    };
+    if (kind === "value") descriptor.result = mapOutputType(definition.output);
+    if (bodies.length) descriptor.bodies = bodies;
+    return descriptor;
+  }
+  function makeModernDefinition(type, definition) {
+    const modern = sanitizeBlockDefinition(definition);
+    modern.type = modernBlockType(type);
+    let argIndex = 0;
+    while (Array.isArray(modern[`args${argIndex}`])) {
+      modern[`args${argIndex}`] = modern[`args${argIndex}`].map((arg) => {
+        if (!arg || typeof arg !== "object") return arg;
+        if (arg.type === "field_input") {
+          const check = arg.check || "String";
+          delete arg.check;
+          return { ...arg, type: "input_value", check };
+        }
+        if (arg.type === "field_number") {
+          return { ...arg, type: "input_value", check: "Number" };
+        }
+        return arg;
+      });
+      argIndex++;
+    }
+    return modern;
+  }
+  function firstDropdownValue(arg) {
+    const options = arg && (arg.options?.menu_generator_advanced ?? arg.options);
+    if (!Array.isArray(options)) return "";
+    for (const option of options) {
+      if (Array.isArray(option) && option.length > 1) return String(option[1]);
+    }
+    return "";
+  }
+  function buildModernShape(descriptor, definition) {
+    const fields = {};
+    const editable = [];
+    const inputs = [];
+    for (const [name, portType] of descriptor.ports) {
+      if (["menu", "colour", "key", "eventName", "seconds"].includes(portType)) {
+        editable.push(name);
+        if (portType === "menu") {
+          const arg = findDefinitionArg(definition, name);
+          fields[name] = firstDropdownValue(arg);
+        } else if (portType === "colour") {
+          const arg = findDefinitionArg(definition, name);
+          fields[name] = String(arg?.value || "#ff9f43");
+        } else if (portType === "seconds") fields[name] = 1;
+        else fields[name] = "";
+      } else {
+        inputs.push(name);
+      }
+    }
+    const shape = {
+      op: descriptor.opcode,
+      fields,
+      editable,
+      inputs,
+      statements: descriptor.bodies ? [...descriptor.bodies] : [],
+      root: descriptor.kind === "event"
+    };
+    if (descriptor.kind === "value") shape.output = descriptor.result || "unknown";
+    return shape;
+  }
+  function findDefinitionArg(definition, name) {
+    let argIndex = 0;
+    while (Array.isArray(definition[`args${argIndex}`])) {
+      const found = definition[`args${argIndex}`].find((arg) => arg && arg.name === name);
+      if (found) return found;
+      argIndex++;
+    }
+    return void 0;
+  }
+  var EXT_CACHE_PREFIX = "cuel:knn:ext-meta:";
+  function currentProjectId() {
+    try {
+      return new URLSearchParams(location.search).get("project") || "";
+    } catch (e) {
+      return "";
+    }
+  }
+  function saveExtMetaCache(ext) {
+    try {
+      if (!ext || !ext.type || !ext._toolboxXmls) return;
+      const projectId = currentProjectId();
+      if (!projectId) return;
+      const key = EXT_CACHE_PREFIX + projectId;
+      let cache = {};
+      try {
+        cache = JSON.parse(localStorage.getItem(key) || "{}") || {};
+      } catch (e) {
+        cache = {};
+      }
+      cache[ext.type] = {
+        type: ext.type,
+        title: ext.title,
+        color: ext.color,
+        icon: ext.icon?.normal ? { normal: ext.icon.normal } : void 0,
+        toolbox: ext.toolbox,
+        events: ext.events,
+        _blocks: (ext._blocks || []).map((block) => sanitizeBlockDefinition(block))
+      };
+      localStorage.setItem(key, JSON.stringify(cache));
+    } catch (e) {
+    }
+  }
+  function readExtMetaCache() {
+    try {
+      const projectId = currentProjectId();
+      if (!projectId) return [];
+      const cache = JSON.parse(localStorage.getItem(EXT_CACHE_PREFIX + projectId) || "{}") || {};
+      return Object.values(cache).filter((ext) => ext && typeof ext.type === "string" && ext.type);
+    } catch (e) {
+      return [];
+    }
+  }
+  var earlyRestorePromise = null;
+  function earlyRestoreHostBlocks() {
+    if (earlyRestorePromise) return earlyRestorePromise;
+    const cached = readExtMetaCache();
+    if (!cached.length) return earlyRestorePromise = Promise.resolve(false);
+    earlyRestorePromise = (async () => {
+      const ok = await ensureBlinkLoaded();
+      if (!ok) return false;
+      for (const ext of cached) registerExtHostBlocks(ext);
+      log("KN Next 预登记扩展积木", cached.map((ext) => ext.type).join(","));
+      return true;
+    })().catch(() => false);
+    return earlyRestorePromise;
+  }
+  function registerExtHostBlocks(ext) {
+    if (!ext || typeof ext !== "object") return;
+    installHostBlockPatch();
+    installLegacyBlinkExtensions();
+    for (const [type, entry] of [...hostBlockEntries]) {
+      if (entry.extType === ext.type) hostBlockEntries.delete(type);
+    }
+    for (const [opName, descriptor] of [...hostOpDescriptors]) {
+      if (descriptor.extType === ext.type) {
+        hostOpDescriptors.delete(opName);
+        modernBlockShapes.delete(modernBlockType(opName));
+        try {
+          delete window.Blockly?.Blocks?.[modernBlockType(opName)];
+        } catch (e) {
+        }
+      }
+    }
+    const eventTypes = new Set((ext.events || []).map((event) => `ext_${ext.type}_${event.type}`));
+    for (const block of ext._blocks || []) {
+      if (!block || typeof block.type !== "string" || !block.type) continue;
+      const definition = sanitizeBlockDefinition(block);
+      definition.type = block.type;
+      if (definition.message0 === void 0) definition.message0 = block.type;
+      hostBlockEntries.set(block.type, makeHostBlockEntry(block.type, definition, block.type, ext.type));
+      const isEvent = eventTypes.has(block.type);
+      const descriptor = makeOperationDescriptor(block.type, definition, isEvent);
+      descriptor.extType = ext.type;
+      hostOpDescriptors.set(block.type, descriptor);
+      const modernType = modernBlockType(block.type);
+      const modernDefinition = makeModernDefinition(block.type, definition);
+      modernBlockShapes.set(modernType, buildModernShape(descriptor, modernDefinition));
+      try {
+        if (window.Blockly?.Blocks) {
+          window.Blockly.Blocks[modernType] = {
+            init: function() {
+              this.jsonInit(modernDefinition);
+            }
+          };
+        }
+      } catch (e) {
+      }
+    }
+    for (const event of ext.events || []) {
+      for (const param of event.params || []) {
+        const paramType = `ext_${ext.type}_${event.type}__event_param__${param.type}`;
+        const cloneType = `__clone__${paramType}`;
+        const definition = {
+          type: cloneType,
+          message0: param.text || "",
+          args0: [],
+          inputsInline: true,
+          output: param.check || true
+        };
+        hostBlockEntries.set(cloneType, makeHostBlockEntry(cloneType, definition, param.text || cloneType, ext.type));
+      }
+    }
+    saveExtMetaCache(ext);
+    log("KN Next 积木目录已登记扩展积木", ext.type);
+  }
+  function unregisterExtHostBlocks(extType) {
+    for (const [type, entry] of [...hostBlockEntries]) {
+      if (entry.extType === extType) hostBlockEntries.delete(type);
+    }
+    for (const [opName, descriptor] of [...hostOpDescriptors]) {
+      if (descriptor.extType !== extType) continue;
+      hostOpDescriptors.delete(opName);
+      modernBlockShapes.delete(modernBlockType(opName));
+      try {
+        delete window.Blockly?.Blocks?.[modernBlockType(opName)];
+      } catch (e) {
+      }
+    }
+  }
+  function escapeXml(value) {
+    return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  }
+  function modernEmptyArrayType() {
+    const Blocks = window.Blockly?.Blocks;
+    if (!Blocks) return "";
+    const expected = "kn2_array_9078c9cd848b021d6b424be69a6f26a65a9d35da7988a9720cd10caf00b6d89a";
+    if (Blocks[expected]) return expected;
+    for (const key of Object.keys(Blocks)) {
+      if (/^kn2_array_[0-9a-f]{32,}$/.test(key)) return key;
+    }
+    return "";
+  }
+  function modernEmptyArrayShadow() {
+    const type = modernEmptyArrayType();
+    if (type) return `<shadow type="${type}"></shadow>`;
+    if (window.Blockly?.Blocks?.kn2_pure_list_get) return `<shadow type="kn2_pure_list_get"><field name="list">?</field></shadow>`;
+    return "";
+  }
+  function modernShadowXml(check, value) {
+    const type = mapValueType(check || "String", "string");
+    if (type === "number") return `<shadow type="kn2_number"><field name="value">${escapeXml(value === void 0 || value === "" ? 0 : value)}</field></shadow>`;
+    if (type === "boolean") return `<shadow type="kn2_boolean"><field name="value">${value === false || value === "false" ? "false" : "true"}</field></shadow>`;
+    if (type === "list") return modernEmptyArrayShadow();
+    return `<shadow type="kn2_string"><field name="value">${escapeXml(value ?? "")}</field></shadow>`;
+  }
+  function buildModernBlockXml(legacyType, definition) {
+    if (!definition) return "";
+    const parts = [];
+    let argIndex = 0;
+    while (Array.isArray(definition[`args${argIndex}`])) {
+      for (const arg of definition[`args${argIndex}`]) {
+        if (!arg || typeof arg !== "object" || !arg.name) continue;
+        if (arg.type === "input_value") {
+          const shadow = modernShadowXml(arg.check, arg.value);
+          if (shadow) parts.push(`<value name="${escapeXml(arg.name)}">${shadow}</value>`);
+        } else if (arg.type === "field_dropdown" || arg.type === "field_neko_dropdown") {
+          parts.push(`<field name="${escapeXml(arg.name)}">${escapeXml(firstDropdownValue(arg))}</field>`);
+        } else if (arg.type === "field_input") {
+          parts.push(`<value name="${escapeXml(arg.name)}">${modernShadowXml("String", arg.value ?? "")}</value>`);
+        } else if (arg.type === "field_number") {
+          parts.push(`<value name="${escapeXml(arg.name)}">${modernShadowXml("Number", arg.value ?? 0)}</value>`);
+        } else if (arg.type === "field_colour") {
+          parts.push(`<field name="${escapeXml(arg.name)}">${escapeXml(arg.value || "#ff9f43")}</field>`);
+        }
+      }
+      argIndex++;
+    }
+    return `<block type="${escapeXml(modernBlockType(legacyType))}">${parts.join("")}</block>`;
+  }
+  function parseXmlElement(text) {
+    const doc = new DOMParser().parseFromString(text, "text/xml");
+    return doc.documentElement;
+  }
+  function transformLegacyToolboxElement(node) {
+    const clone = node.cloneNode(true);
+    const renameField = (el, from, to) => {
+      for (const field of el.children) {
+        if (field.tagName === "field" && field.getAttribute("name") === from) field.setAttribute("name", to);
+      }
+    };
+    const walk = (el) => {
+      if (!el || el.nodeType !== 1) return;
+      const tag = el.tagName.toLowerCase();
+      const type = el.getAttribute("type");
+      if (type) {
+        if (tag === "block" && (type.startsWith("ext_") || type.startsWith("__clone__ext_"))) {
+          el.setAttribute("type", modernBlockType(type));
+        } else if (tag === "shadow") {
+          if (type === "text") {
+            el.setAttribute("type", "kn2_string");
+            renameField(el, "TEXT", "value");
+          } else if (type === "math_number") {
+            el.setAttribute("type", "kn2_number");
+            renameField(el, "NUM", "value");
+          } else if (type === "logic_boolean") {
+            el.setAttribute("type", "kn2_boolean");
+            renameField(el, "BOOL", "value");
+          } else if (type === "pure_list_get") {
+            const arrayType = modernEmptyArrayType();
+            if (arrayType) {
+              el.setAttribute("type", arrayType);
+              for (const field of [...el.children]) field.remove?.();
+            } else el.setAttribute("type", "kn2_pure_list_get");
+          } else if (type.startsWith("ext_") || type.startsWith("__clone__ext_")) {
+            el.setAttribute("type", modernBlockType(type));
+          }
+        } else if (tag === "empty" && type === "logic_empty") {
+          el.setAttribute("type", "kn2_empty");
+        }
+      }
+      for (const child of [...el.children]) walk(child);
+    };
+    walk(clone);
+    return clone;
+  }
+  var modernToolboxCache = /* @__PURE__ */ new WeakMap();
+  function buildModernToolboxNodes(ext) {
+    const cached = modernToolboxCache.get(ext);
+    if (cached && cached.ref === ext._toolboxXmls) return cached.nodes;
+    const nodes = [];
+    for (const item of ext.toolbox || []) {
+      try {
+        if (item.type === "method") {
+          const legacyType = `ext_${ext.type}_${item.block}`;
+          const def = (ext._blocks || []).find((block) => block.type === legacyType);
+          if (def) nodes.push(parseXmlElement(buildModernBlockXml(legacyType, def)));
+        } else if (item.type === "event") {
+          const legacyType = `ext_${ext.type}_${item.block}`;
+          const def = (ext._blocks || []).find((block) => block.type === legacyType);
+          if (!def) continue;
+          const params = (ext.events || []).find((event) => event.type === item.block)?.params || [];
+          const values = params.map((param) => {
+            const paramType = `ext_${ext.type}_${item.block}__event_param__${param.type}`;
+            return `<value name="${escapeXml(param.text)}"><block type="${escapeXml(modernBlockType(paramType))}"></block></value>`;
+          }).join("");
+          nodes.push(parseXmlElement(`<block type="${escapeXml(modernBlockType(legacyType))}">${values}</block>`));
+        } else if (item.type === "xml" && typeof item.text === "string") {
+          nodes.push(transformLegacyToolboxElement(parseXmlElement(item.text)));
+        }
+      } catch (e) {
+        error("构建 KN Next 扩展积木 XML 失败", ext.type, e);
+      }
+    }
+    modernToolboxCache.set(ext, { ref: ext._toolboxXmls, nodes });
+    return nodes;
+  }
+  function removeToolboxChild(toolbox, child) {
+    try {
+      if (typeof toolbox?.remove_child === "function" && child?.get_tree?.() === toolbox) {
+        toolbox.remove_child(child);
+        return;
+      }
+      const list = toolbox?.children_;
+      if (Array.isArray(list)) {
+        const index = list.indexOf(child);
+        if (index >= 0) list.splice(index, 1);
+      }
+      child?.dispose?.();
+      child?.get_element?.()?.remove?.();
+    } catch (e) {
+      error("KN Next 移除扩展积木分类失败", e);
+    }
+  }
+  function isModernWorkspace() {
+    try {
+      const Blocks = window.Blockly?.Blocks;
+      if (!Blocks) return false;
+      return Object.keys(Blocks).some((key) => key.startsWith("kn2_") && !key.startsWith("kn2_ext_") && !key.startsWith("kn2___clone__"));
+    } catch (e) {
+      return false;
+    }
+  }
+  var knMenuItems = [];
+  var knMenuHost = null;
+  var knMenuListenersBound = false;
+  var KNN_TRIGGER_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4.5a1.8 1.8 0 1 1 3.6 0V6h3.4A1.5 1.5 0 0 1 18.5 7.5v3.4h1.5a1.8 1.8 0 1 1 0 3.6h-1.5v3.4a1.5 1.5 0 0 1-1.5 1.5h-3.4v-1.5a1.8 1.8 0 1 0-3.6 0v1.5H6.5A1.5 1.5 0 0 1 5 17.9v-3.3H3.5a1.8 1.8 0 1 1 0-3.6H5V7.5A1.5 1.5 0 0 1 6.5 6H10V4.5Z"/></svg>';
+  var KNN_MENU_ICONS = {
+    导入扩展: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 13v5a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18v-5"/></svg>',
+    扩展商城: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5 5.6 5h12.8L20 9.5"/><path d="M4 9.5h16V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V9.5Z"/><path d="M9 20v-5.5h6V20"/></svg>',
+    作品配置: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10"/><path d="M18 7h2"/><circle cx="16" cy="7" r="2"/><path d="M4 17h4"/><path d="M12 17h8"/><circle cx="10" cy="17" r="2"/><path d="M4 12h6"/><path d="M14 12h6"/><circle cx="12" cy="12" r="2"/></svg>'
+  };
+  var KNN_MENU_DEFAULT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/></svg>';
+  function setKnMenuOpen(host, open) {
+    if (!host) return;
+    host.classList.toggle("is-open", open);
+    const trigger = host.querySelector(".cuel-knn-menu__trigger");
+    if (trigger) trigger.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  function renderKnMenu(host) {
+    const list = host?.querySelector(".kn-menu__list");
+    if (!list) return;
+    list.textContent = "";
+    for (const item of knMenuItems) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "kn-menu__item cuel-knn-menu__item";
+      button.setAttribute("role", "menuitem");
+      button.setAttribute("aria-label", item.text);
+      const main2 = document.createElement("span");
+      main2.className = "kn-menu__item-main";
+      const icon = document.createElement("span");
+      icon.className = "cuel-knn-menu__icon";
+      icon.innerHTML = KNN_MENU_ICONS[item.text] || KNN_MENU_DEFAULT_ICON;
+      const label = document.createElement("span");
+      label.textContent = item.text;
+      main2.appendChild(icon);
+      main2.appendChild(label);
+      button.appendChild(main2);
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        setKnMenuOpen(host, false);
+        item.proxy.click();
+      });
+      list.appendChild(button);
+    }
+  }
+  function mountKnMenu() {
+    if (knMenuHost && knMenuHost.isConnected) return knMenuHost;
+    const anchor = document.querySelector('button[aria-label="文件"],button[aria-label="File"]');
+    if (!anchor || !anchor.parentNode) return null;
+    ensureStyles("knn");
+    const host = document.createElement("div");
+    host.className = "cuel-knn-menu";
+    host.innerHTML = `<button type="button" class="kn-btn kn-btn--header-slot cuel-knn-menu__trigger" aria-label="扩展" title="扩展" aria-haspopup="menu" aria-expanded="false">${KNN_TRIGGER_ICON}</button><div class="kn-menu cuel-knn-menu__dropdown" role="menu" tabindex="-1"><div class="kn-menu__list" role="none"></div></div>`;
+    const trigger = host.querySelector(".cuel-knn-menu__trigger");
+    trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setKnMenuOpen(host, !host.classList.contains("is-open"));
+    });
+    if (!knMenuListenersBound) {
+      knMenuListenersBound = true;
+      document.addEventListener("click", (event) => {
+        if (knMenuHost && !knMenuHost.contains(event.target)) setKnMenuOpen(knMenuHost, false);
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && knMenuHost) setKnMenuOpen(knMenuHost, false);
+      });
+    }
+    for (const item of knMenuItems) host.appendChild(item.proxy);
+    renderKnMenu(host);
+    anchor.parentNode.insertBefore(host, anchor.nextSibling);
+    knMenuHost = host;
+    return host;
+  }
+  var lastLoadedSignature = "";
+  function parseUrl(url) {
+    try {
+      return new URL(url, location.href);
+    } catch (e) {
+      return null;
+    }
+  }
+  function isSaveDocumentUrl(pathname) {
+    return /^\/api\/v1\/projects$/.test(pathname) || /^\/api\/v1\/projects\/[^/]+\/revisions$/.test(pathname);
+  }
+  function isProjectSnapshotUrl(pathname) {
+    return /^\/api\/v1\/projects\/[^/]+$/.test(pathname);
+  }
+  function buildExtensionRecord(payload) {
+    const data = {};
+    if (payload?.CUE && typeof payload.CUE === "object" && Object.keys(payload.CUE).length) data.CUE = payload.CUE;
+    if (payload?.CUE_CONFIG && typeof payload.CUE_CONFIG === "object" && Object.keys(payload.CUE_CONFIG).length) data.CUE_CONFIG = payload.CUE_CONFIG;
+    if (!Object.keys(data).length) return null;
+    return { dataVersion: 1, assetIds: [], data };
+  }
+  var KnnAdapter = class extends Adapter {
+    // ---------- 宿主运行时 ----------
+    async getWebpackReq() {
+      log("KN Next 无 webpack require，跳过");
+      return true;
+    }
+    async getHeart() {
+      installHostBlockPatch();
+      installLegacyBlinkExtensions();
+      try {
+        await setupHeartRuntime();
+        installLegacyBlinkExtensions();
+        return !!heart;
+      } catch (e) {
+        log("等待 KN Next heart 运行时：", e && e.message ? e.message : e);
+        return false;
+      }
+    }
+    registerHostBlocks(ext) {
+      registerExtHostBlocks(ext);
+    }
+    unregisterHostBlocks(extType) {
+      unregisterExtHostBlocks(extType);
+    }
+    needsCompilerInjection() {
+      return false;
+    }
+    supportsRunManager() {
+      return false;
+    }
+    registerDomainFunction(stillHeart, name, func) {
+      pendingDomains.set(name, func);
+      if (latestRegistry) applyPendingToRegistry(latestRegistry);
+    }
+    registerAction(stillHeart, id, triggerFunction) {
+      pendingActions.set(id, triggerFunction);
+      if (latestRegistry) applyPendingToRegistry(latestRegistry);
+    }
+    // ---------- 编辑器 UI ----------
+    async reloadToolbox() {
+      mountKnMenu();
+      installLegacyBlinkExtensions();
+      const workspace = await getWorkspace();
+      const toolbox = workspace.toolbox_;
+      if (!toolbox) return;
+      const children = [...toolbox.children_ || []];
+      const seenExtIds = /* @__PURE__ */ new Set();
+      for (const child of children) {
+        if (!child || typeof child !== "object" || !("__cuelExtId" in child)) continue;
+        const id = child.__cuelExtId;
+        const ext = exts[id];
+        if (!ext || !ext._toolboxXmls || seenExtIds.has(id)) {
+          removeToolboxChild(toolbox, child);
+        } else seenExtIds.add(id);
+      }
+      const modern = isModernWorkspace();
+      Object.keys(exts).forEach((id) => {
+        const ext = exts[id];
+        if (!ext?._toolboxXmls) return;
+        const existing = toolbox.children_?.find((e) => e.name_ == "ext_" + id);
+        if (existing && existing.__cuelToolboxRef === ext._toolboxXmls && existing.__cuelToolboxModern === modern) return;
+        if (existing) removeToolboxChild(toolbox, existing);
+        const iconSize = "36px";
+        const nodeConfig = {
+          name: "ext_" + id,
+          color: ext.color,
+          blocks: modern ? buildModernToolboxNodes(ext) : ext._toolboxXmls
+        };
+        if (isTurboWarpExt(id)) {
+          nodeConfig.text = ext.title;
+        } else {
+          nodeConfig.icon = { html: `<img src="${ext.icon?.normal}" draggable="false" style="height:${iconSize};width:${iconSize};">` };
+        }
+        const node = toolbox.new_node(nodeConfig);
+        node.__cuelExtId = id;
+        node.__cuelToolboxRef = ext._toolboxXmls;
+        node.__cuelToolboxModern = modern;
+        toolbox.add(node);
+      });
+    }
+    async addMenuButton(text) {
+      let anchor = document.querySelector('button[aria-label="文件"]');
+      const started = Date.now();
+      while (!anchor && Date.now() - started < 3e4) {
+        await wait(200);
+        anchor = document.querySelector('button[aria-label="文件"]');
+      }
+      const proxy = document.createElement("button");
+      proxy.type = "button";
+      proxy.className = "cuel-knn-menu__proxy";
+      proxy.dataset.cuelMenuText = text;
+      knMenuItems.push({ text, proxy });
+      const host = mountKnMenu();
+      if (host && !host.contains(proxy)) host.appendChild(proxy);
+      if (host) renderKnMenu(host);
+      return proxy;
+    }
+    applyFix() {
+      ensureStyles("fixes");
+    }
+    autoRun() {
+      return clickFirstSelector([
+        'button[aria-label="运行作品"]',
+        '[aria-label="运行作品"]',
+        "#btn_trigger",
+        "#playerStart"
+      ]);
+    }
+    // ---------- 作品数据持久化 ----------
+    async prepareFetchRequest({ url, method, bodyText, getWorkExtPayload: getWorkExtPayload2, error: logError }) {
+      if (method !== "POST" || typeof bodyText !== "string") return void 0;
+      const parsed = parseUrl(url);
+      if (!parsed || !isSaveDocumentUrl(parsed.pathname)) return void 0;
+      let payload;
+      try {
+        payload = JSON.parse(bodyText);
+      } catch (e) {
+        return void 0;
+      }
+      const doc = payload && payload.document;
+      if (!doc || typeof doc !== "object") return void 0;
+      const record = buildExtensionRecord(getWorkExtPayload2());
+      const existing = doc.extensions && doc.extensions[CUE_EXT_KEY];
+      if (!record && !existing) return void 0;
+      const nextDoc = { ...doc };
+      if (record) nextDoc.extensions = { ...doc.extensions || {}, [CUE_EXT_KEY]: record };
+      else {
+        const extensions = { ...doc.extensions || {} };
+        delete extensions[CUE_EXT_KEY];
+        nextDoc.extensions = extensions;
+      }
+      const contentHash = await computeContentHash(nextDoc);
+      if (!contentHash) {
+        logError("KN Next 无法重算 contentHash，跳过扩展数据写入");
+        return void 0;
+      }
+      const originalContentHash = typeof payload.contentHash === "string" ? payload.contentHash : "";
+      payload.document = nextDoc;
+      payload.contentHash = contentHash;
+      log("KN Next 保存时写入扩展数据");
+      return {
+        body: JSON.stringify(payload),
+        meta: { originalContentHash: originalContentHash && originalContentHash !== contentHash ? originalContentHash : "" }
+      };
+    }
+    async handleFetchResponse({ url, method, response, requestMeta, installWorkExtData: installWorkExtData2, error: logError }) {
+      if (method === "POST" && requestMeta?.originalContentHash && response && response.ok) {
+        const parsedSave = parseUrl(url);
+        if (parsedSave && isSaveDocumentUrl(parsedSave.pathname)) {
+          try {
+            const json2 = await response.clone().json();
+            if (json2 && typeof json2 === "object" && typeof json2.contentHash === "string" && json2.contentHash !== requestMeta.originalContentHash) {
+              json2.contentHash = requestMeta.originalContentHash;
+              return new Response(JSON.stringify(json2), {
+                status: response.status,
+                statusText: response.statusText,
+                headers: { "Content-Type": response.headers.get("Content-Type") || "application/json" }
+              });
+            }
+          } catch (e) {
+            logError("KN Next 还原保存回执 contentHash 失败", e);
+          }
+        }
+      }
+      if (method !== "GET" || !response || !response.ok) return void 0;
+      const parsed = parseUrl(url);
+      if (!parsed || !isProjectSnapshotUrl(parsed.pathname)) return void 0;
+      let json;
+      try {
+        json = await response.clone().json();
+      } catch (e) {
+        return void 0;
+      }
+      const candidates = [json?.document, json?.body?.document, json?.data?.document];
+      let data = null;
+      for (const doc of candidates) {
+        const record = doc && doc.extensions && doc.extensions[CUE_EXT_KEY];
+        if (record && record.dataVersion === 1 && record.data && typeof record.data === "object") {
+          data = record.data;
+          break;
+        }
+      }
+      if (!data) return void 0;
+      const signature = `${parsed.pathname}:${json?.contentHash || ""}:${JSON.stringify(data).length}`;
+      if (signature === lastLoadedSignature) return void 0;
+      lastLoadedSignature = signature;
+      log("KN Next 打开作品，恢复扩展数据");
+      const task = (async () => {
+        await ensureBlinkLoaded();
+        await installWorkExtData2(data);
+      })().catch((e) => logError("KN Next 安装作品扩展失败", e));
+      await Promise.race([task, wait(INSTALL_WAIT_MS)]);
+      return void 0;
+    }
+  };
+  earlyRestoreHostBlocks();
+  var knn2 = new KnnAdapter();
+
   // src/adapters/bn.js
   var BnAdapter = class extends Adapter {
     async getWebpackReq() {
@@ -1639,6 +2959,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     "kitten4-p": kitten4Player,
     kn: kn2,
     "kn-p": knPlayer,
+    knn: knn2,
     bn,
     "bn-p": bnPlayer
   };
@@ -3313,10 +4634,19 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
      * @returns {Function} 取消注册的函数
      */
     onStart: (callback) => {
-      let lastValue = heart.runtime_data?.run_status;
+      const readStatus = () => {
+        const data = heart.runtime_data;
+        if (!data) return void 0;
+        if (typeof data.is_running === "function") return data.is_running();
+        if (typeof data.run_status === "number") return data.run_status === 0;
+        if (typeof data.run_status === "boolean") return data.run_status;
+        if (typeof data.running === "boolean") return data.running;
+        return void 0;
+      };
+      let lastValue = readStatus();
       const timer = setInterval(() => {
-        const current = heart.runtime_data?.run_status;
-        if (current === 0 && lastValue !== 0) {
+        const current = readStatus();
+        if (current === true && lastValue !== true) {
           callback(current);
         }
         lastValue = current;
@@ -3329,10 +4659,19 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
      * @returns {Function} 取消注册的函数
      */
     onStop: (callback) => {
-      let lastValue = heart.runtime_data?.run_status;
+      const readStatus = () => {
+        const data = heart.runtime_data;
+        if (!data) return void 0;
+        if (typeof data.is_running === "function") return data.is_running();
+        if (typeof data.run_status === "number") return data.run_status === 0;
+        if (typeof data.run_status === "boolean") return data.run_status;
+        if (typeof data.running === "boolean") return data.running;
+        return void 0;
+      };
+      let lastValue = readStatus();
       const timer = setInterval(() => {
-        const current = heart.runtime_data?.run_status;
-        if (current === 1 && lastValue !== 1) {
+        const current = readStatus();
+        if (current === false && lastValue === true) {
           callback(current);
         }
         lastValue = current;
@@ -3423,29 +4762,10 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
         }
         return `<block type="${blockType}"${gap ? ` gap="${gap}"` : ""}>${valuesXml}</block>`;
       }, regDomainFunction = function(name, func) {
-        registry2.domain_function[name] = func;
-        registry2.domain_function_list.push(func);
-        registry2.domain_function_index[name] = registry2.domain_function_types.push(name) - 1;
+        adapter.registerDomainFunction(heart, name, func);
       }, regAction = function(id) {
-        registry2.register_action_type({
-          namespace: "",
-          id
-        });
-        registry2.register({
-          namespace: "",
-          id,
-          respond: {
-            to_action: {
-              namespace: "",
-              id
-            },
-            type: "action",
-            async: false,
-            entity_specific: false,
-            trigger_function: (...args) => {
-              log(id, "trigger", ...args);
-            }
-          }
+        adapter.registerAction(heart, id, (...args) => {
+          log(id, "trigger", ...args);
         });
       };
       const exports = { extension: {} };
@@ -3542,7 +4862,8 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
             }
           };
         });
-      if (env === ENV.KN) {
+      adapter.registerHostBlocks(ext);
+      if (env === ENV.KN && Blockly2?.mainWorkspace) {
         let createSvg = function(name, attrs) {
           let d = "xlink:";
           void 0 === attrs && (attrs = {});
@@ -3603,10 +4924,13 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
           };
         });
       }
+      const keepKnButtons = hasBlockEditor && env !== ENV.KNN;
       ext._toolboxXmls = hasBlockEditor ? [
-        textToXml(`<button type="${ext.type}" callbackkey="${ext.type}" position="fixed" top="0" height="64px" width="calc(100% - 30px)">`),
-        textToXml(`<button type="blank_title" callbackkey="blank_title" height="40px" width="100%"/>`),
-        textToXml(`<button type="${ext.type}_remove_button" callbackkey="flyout_remove_button" position="fixed" height="24px" width="24px" top="20" right="8"/>`),
+        ...keepKnButtons ? [
+          textToXml(`<button type="${ext.type}" callbackkey="${ext.type}" position="fixed" top="0" height="64px" width="calc(100% - 30px)">`),
+          textToXml(`<button type="blank_title" callbackkey="blank_title" height="40px" width="100%"/>`),
+          textToXml(`<button type="${ext.type}_remove_button" callbackkey="flyout_remove_button" position="fixed" height="24px" width="24px" top="20" right="8"/>`)
+        ] : [],
         ...ext.toolbox.map((item) => {
           switch (item.type) {
             case "xml":
@@ -3627,7 +4951,6 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
       exts[ext.type] = ext;
       registerExtensionStatements(ext);
       while (!heart?.registry?.domain_function) await new Promise((resolve) => requestAnimationFrame(resolve));
-      const registry2 = heart.registry;
       ext._blocks.forEach((block) => {
         const func = function(params, interpreterId, entityId, utils2, blockId, currentFrame) {
           function console_(type, msgs) {
@@ -3683,6 +5006,14 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
           event.params.forEach((param) => {
             const paramBlockType = `ext_${ext.type}_${event.type}__event_param__${param.type}`;
             regDomainFunction(paramBlockType, async (_, __, ___, utils2) => {
+              if (typeof utils2?.get_action_parameter === "function") {
+                const value = await utils2.get_action_parameter(param.type);
+                if (value !== void 0) return value;
+                while (utils2.get_action_parameter(param.type) === void 0) {
+                  await new Promise((resolve) => requestAnimationFrame(resolve));
+                }
+                return utils2.get_action_parameter(param.type);
+              }
               log(utils2.runtime_manager);
               const getActionParam = () => utils2.runtime_manager.interpreters[Object.keys(utils2.runtime_manager.interpreters).find((key) => key.startsWith("__action_responder_interpreter__"))].action_parameters;
               while (!getActionParam()) await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -4243,6 +5574,23 @@ exports.extension = {
     } catch (e) {
     }
   }
+  async function installWorkExtData(data) {
+    if (!data || typeof data !== "object") return;
+    const extData = data[extDataKey] && typeof data[extDataKey] === "object" ? data[extDataKey] : data;
+    loadWorkConfig(data[WORK_CONFIG_KEY] ?? null, { holdAutoRun: false });
+    const tasks = [];
+    for (const key of Object.keys(extData)) {
+      if (key === WORK_CONFIG_KEY) continue;
+      const source = typeof extData[key] === "string" ? extData[key] : extData[key] && typeof extData[key] === "object" ? extData[key]._sourceCode : "";
+      if (!source) continue;
+      if (Object.values(exts).some((ext) => ext && ext._sourceCode === source)) continue;
+      tasks.push(installExt(source, true, key));
+    }
+    await Promise.allSettled(tasks);
+  }
+  function getWorkExtPayload() {
+    return JSON.parse(JSON.stringify(modifyWorkData({})));
+  }
   var xhrHijacked = false;
   async function hijackXhrReq() {
     if (xhrHijacked) return;
@@ -4293,6 +5641,50 @@ exports.extension = {
         });
       }
       return originalSend.apply(this, arguments);
+    };
+  }
+  var fetchHijacked = false;
+  function hijackFetchReq() {
+    if (fetchHijacked) return;
+    if (typeof window === "undefined" || typeof window.fetch !== "function") return;
+    fetchHijacked = true;
+    const originalFetch = window.fetch;
+    window.fetch = async function(input, init) {
+      const url = typeof input === "string" ? input : input && typeof input.url === "string" ? input.url : "";
+      const method = String(init && init.method || input && input.method || "GET").toUpperCase();
+      const bodyText = init && typeof init.body === "string" ? init.body : null;
+      let nextInit = init;
+      let requestMeta = null;
+      try {
+        const modified = await adapter.prepareFetchRequest?.({
+          url,
+          method,
+          bodyText,
+          getWorkExtPayload,
+          error
+        });
+        if (modified && typeof modified.body === "string") {
+          nextInit = { ...init || {}, body: modified.body };
+          requestMeta = modified.meta || null;
+        }
+      } catch (e) {
+        error("改写 fetch 请求失败", e);
+      }
+      const response = await originalFetch.call(this, input, nextInit);
+      try {
+        const replaced = await adapter.handleFetchResponse?.({
+          url,
+          method,
+          response,
+          requestMeta,
+          installWorkExtData,
+          error
+        });
+        if (replaced) return replaced;
+      } catch (e) {
+        error("处理 fetch 响应失败", e);
+      }
+      return response;
     };
   }
 
@@ -7059,7 +8451,7 @@ exports.extension = {
       error(e.error?.stack);
     });
     if (isEnv(ENV.BN)) betterNemo();
-    (async () => {
+    if (adapter.needsCompilerInjection()) (async () => {
       while (!(heart?.runtime_manager || heart?.get_runtime_manager?.())?.run_mgr)
         await new Promise((resolve) => requestAnimationFrame(resolve));
       const rm = heart.runtime_manager || heart.get_runtime_manager();
@@ -7067,7 +8459,7 @@ exports.extension = {
       while (!installCompilerInjection(runMgr))
         await new Promise((resolve) => requestAnimationFrame(resolve));
     })();
-    (async () => {
+    if (adapter.supportsRunManager()) (async () => {
       while (!(heart?.runtime_manager || heart?.get_runtime_manager?.())?.run_mgr?.send_action)
         await new Promise((resolve) => requestAnimationFrame(resolve));
       const rm = heart.runtime_manager || heart.get_runtime_manager();
@@ -7107,13 +8499,15 @@ exports.extension = {
   }
 
   // src/index.js
-  ensureStyles();
   hijackXhrReq();
-  console.log(`%cWelcome to ❤ ${SCRIPT_NAME} - Preview Ver ❤ o(*￣▽￣*)ブ`, "color:#ea80fc;");
-  log("env", env);
+  hijackFetchReq();
+  function boot() {
+    ensureStyles();
+    console.log(`%cWelcome to ❤ ${SCRIPT_NAME} - Preview Ver ❤ o(*￣▽￣*)ブ`, "color:#ea80fc;");
+    log("env", env);
+    main().catch(error);
+  }
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      main().catch(error);
-    });
-  } else main().catch(error);
+    document.addEventListener("DOMContentLoaded", boot);
+  } else boot();
 })();

@@ -205,6 +205,35 @@ export function processResponseText(text) {
     } catch (e) {}
 }
 
+/**
+ * 从已解析的作品扩展数据（{ CUE, CUE_CONFIG }）安装全部扩展并恢复配置。
+ * 供 KN Next 等通过 fetch 打开作品的宿主使用；等待全部扩展安装完成。
+ * @param {{CUE?: Record<string, any>, CUE_CONFIG?: any}} data
+ */
+export async function installWorkExtData(data) {
+    if (!data || typeof data !== "object") return;
+    const extData = data[extDataKey] && typeof data[extDataKey] === "object" ? data[extDataKey] : data;
+    loadWorkConfig(data[WORK_CONFIG_KEY] ?? null, { holdAutoRun: false });
+    const tasks = [];
+    for (const key of Object.keys(extData)) {
+        if (key === WORK_CONFIG_KEY) continue;
+        const source = typeof extData[key] === "string" ? extData[key] : extData[key] && typeof extData[key] === "object" ? extData[key]._sourceCode : "";
+        if (!source) continue;
+        // 同一扩展已安装（重复打开同一作品 / 保存后重新拉取快照）时不重复安装，避免再弹覆盖确认
+        if (Object.values(exts).some(ext => ext && ext._sourceCode === source)) continue;
+        tasks.push(installExt(source, true, key));
+    }
+    await Promise.allSettled(tasks);
+}
+
+/**
+ * 生成可写入宿主作品数据的扩展载荷（CUE / CUE_CONFIG 均为纯 JSON）。
+ * @returns {{CUE: Record<string, any>, CUE_CONFIG?: any}}
+ */
+export function getWorkExtPayload() {
+    return JSON.parse(JSON.stringify(modifyWorkData({})));
+}
+
 let xhrHijacked = false;
 export async function hijackXhrReq() {
     if (xhrHijacked) return;
@@ -268,5 +297,55 @@ export async function hijackXhrReq() {
         }
 
         return originalSend.apply(this, arguments);
+    };
+}
+
+let fetchHijacked = false;
+
+/**
+ * 劫持 fetch：KN Next 等使用 fetch JSON 的宿主由 adapter 在请求/响应阶段
+ * 注入或提取扩展数据（旧宿主 adapter 不实现这两个钩子，直接透传）。
+ */
+export function hijackFetchReq() {
+    if (fetchHijacked) return;
+    if (typeof window === "undefined" || typeof window.fetch !== "function") return;
+    fetchHijacked = true;
+    const originalFetch = window.fetch;
+    window.fetch = async function (input, init) {
+        const url = typeof input === "string" ? input : input && typeof input.url === "string" ? input.url : "";
+        const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
+        const bodyText = init && typeof init.body === "string" ? init.body : null;
+        let nextInit = init;
+        let requestMeta = null;
+        try {
+            const modified = await adapter.prepareFetchRequest?.({
+                url,
+                method,
+                bodyText,
+                getWorkExtPayload,
+                error,
+            });
+            if (modified && typeof modified.body === "string") {
+                nextInit = { ...(init || {}), body: modified.body };
+                requestMeta = modified.meta || null;
+            }
+        } catch (e) {
+            error("改写 fetch 请求失败", e);
+        }
+        const response = await originalFetch.call(this, input, nextInit);
+        try {
+            const replaced = await adapter.handleFetchResponse?.({
+                url,
+                method,
+                response,
+                requestMeta,
+                installWorkExtData,
+                error,
+            });
+            if (replaced) return replaced;
+        } catch (e) {
+            error("处理 fetch 响应失败", e);
+        }
+        return response;
     };
 }

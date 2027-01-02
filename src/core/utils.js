@@ -55,7 +55,12 @@ export function textToHtml(text) {
     template.innerHTML = text;
     return template.content;
 }
-export function addStyle(style) {
+const pendingStyles = [];
+let styleFlushBound = false;
+function flushPendingStyles() {
+    while (pendingStyles.length) addStyle(pendingStyles.shift());
+}
+function addStyleNow(style) {
     const existing = document.getElementById(SCRIPT_NAME + "-style");
     if (existing) {
         existing.textContent += style;
@@ -65,6 +70,21 @@ export function addStyle(style) {
         styleElement.id = SCRIPT_NAME + "-style";
         document.head.appendChild(styleElement);
     }
+}
+/**
+ * 注入样式。脚本支持 document-start 注入时 document.head 可能还不存在，
+ * 这里先把样式排队，等 DOM 就绪后再一次性写入。
+ */
+export function addStyle(style) {
+    if (!document.head) {
+        pendingStyles.push(style);
+        if (!styleFlushBound) {
+            styleFlushBound = true;
+            document.addEventListener("DOMContentLoaded", flushPendingStyles, { once: true });
+        }
+        return;
+    }
+    addStyleNow(style);
 }
 export function loadScript(src) {
     return new Promise((resolve, reject) => {
