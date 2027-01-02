@@ -620,6 +620,58 @@
     display: none;
 }
 `;
+  var workConfig = `
+.cuel-work-config__body {
+    width: min(78vw, 380px);
+    max-height: 60vh;
+    padding: 2px 0;
+    overflow-y: auto;
+}
+.cuel-work-config__section + .cuel-work-config__section {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--cuel-line);
+}
+.cuel-work-config__section-title {
+    margin-bottom: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--cuel-fg-weak);
+    letter-spacing: 0.04em;
+}
+.cuel-work-config__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 48px;
+    padding: 4px 0;
+}
+.cuel-work-config__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1.35;
+    color: var(--cuel-fg);
+}
+.cuel-work-config__control {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.cuel-work-config__number {
+    width: 110px;
+}
+.cuel-work-config__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    width: 100%;
+}
+`;
   var toast = `
 /* 图标 sprite 宿主：不占位、不可见 */
 .cuel-icon-sprite {position: absolute;overflow: hidden;}
@@ -675,7 +727,7 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     overflow: hidden;
 }
 `;
-  var CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, toast, fixes };
+  var CHUNKS = { base, blockSearch, updateDialog, extDialog, shop, workConfig, toast, fixes };
   var DEFAULT_CHUNKS = ["base", "blockSearch", "updateDialog", "extDialog", "shop", "fixes"];
   var injected = /* @__PURE__ */ new Set();
   function ensureStyles(...names) {
@@ -808,7 +860,43 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     getStageTarget(entityId) {
       return void 0;
     }
+    /**
+     * 尝试触发宿主「运行 / 播放」入口（作品配置「自动运行」使用）。
+     * @returns {boolean} 是否已触发
+     */
+    autoRun() {
+      return false;
+    }
   };
+  function clickFirstSelector(selectors) {
+    for (const selector of selectors) {
+      try {
+        const el = document.querySelector(selector);
+        if (el) {
+          el.click();
+          return true;
+        }
+      } catch (e) {
+      }
+    }
+    return false;
+  }
+  function tapFirstSelector(selectors) {
+    for (const selector of selectors) {
+      try {
+        const el = document.querySelector(selector);
+        if (!el) continue;
+        try {
+          el.dispatchEvent(new Event("touchstart", { bubbles: true, cancelable: true }));
+        } catch (e) {
+        }
+        el.click();
+        return true;
+      } catch (e) {
+      }
+    }
+    return false;
+  }
 
   // src/adapters/kitten.js
   var KittenAdapter = class extends Adapter {
@@ -884,6 +972,9 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     applyFix() {
       ensureStyles("fixes");
     }
+    autoRun() {
+      return clickFirstSelector(["#btn_trigger", '[class*="btn-start-wrap"] [data-report-click]']);
+    }
   };
   var kitten = new KittenAdapter();
 
@@ -905,6 +996,9 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
       return void 0;
     }
     applyFix() {
+    }
+    autoRun() {
+      return tapFirstSelector([".CUI-player-cover-play-btn", "#playerStart"]);
     }
   };
   var kittenPlayer = new KittenPlayerAdapter();
@@ -974,6 +1068,9 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
       return void 0;
     }
     applyFix() {
+    }
+    autoRun() {
+      return tapFirstSelector([".CUI-player-cover-play-btn", "#playerStart"]);
     }
   };
   var kitten4Player = new Kitten4PlayerAdapter();
@@ -1218,6 +1315,28 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     getStageTarget(entityId) {
       return kn.stageUtils.getStageTarget(entityId);
     }
+    autoRun() {
+      const pickRunner = (exportsValue) => {
+        if (!exportsValue || typeof exportsValue !== "object" && typeof exportsValue !== "function") return void 0;
+        return typeof exportsValue.handleRunnerClick === "function" ? exportsValue.handleRunnerClick : void 0;
+      };
+      if (webpackReq) {
+        const cached = scanCachedModules(webpackReq, pickRunner);
+        if (cached) {
+          cached(true);
+          return true;
+        }
+        const probed = probeFactories(webpackReq, {
+          sourceMatch: (source) => source.includes("handleRunnerClick"),
+          visit: pickRunner
+        });
+        if (probed) {
+          probed(true);
+          return true;
+        }
+      }
+      return clickFirstSelector(["#btn_trigger", "#playerStart", ".CUI-player-cover-play-btn"]);
+    }
   };
   var kn2 = new KnAdapter();
 
@@ -1225,6 +1344,9 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
   var KnPlayerAdapter = class extends KnAdapter {
     async addMenuButton(text) {
       return void 0;
+    }
+    autoRun() {
+      return tapFirstSelector(["#playerStart", ".CUI-player-cover-play-btn"]);
     }
   };
   var knPlayer = new KnPlayerAdapter();
@@ -1260,6 +1382,18 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
     }
     async addMenuButton(text) {
       return void 0;
+    }
+    autoRun() {
+      if (tapFirstSelector([".CUI-player-cover-play-btn", "#playerStart"])) return true;
+      try {
+        const dsf = window._dsf;
+        if (dsf && typeof dsf.postMessage === "function") {
+          dsf.postMessage("SET_RUN_STATE", "true");
+          return true;
+        }
+      } catch (e) {
+      }
+      return false;
     }
   };
   var bn = new BnAdapter();
@@ -1396,6 +1530,18 @@ g.blocklyEditable.blocklyFieldDropdown > rect {
       }
     }
     applyFix() {
+    }
+    autoRun() {
+      if (tapFirstSelector([".CUI-player-cover-play-btn", "#playerStart"])) return true;
+      try {
+        const dsf = window._dsf;
+        if (dsf && typeof dsf.postMessage === "function") {
+          dsf.postMessage("SET_RUN_STATE", "true");
+          return true;
+        }
+      } catch (e) {
+      }
+      return false;
     }
   };
   var bnPlayer = new BnPlayerAdapter();
@@ -3549,6 +3695,302 @@ exports.extension = {
     return extImportBtn;
   }
 
+  // src/features/work-config.js
+  var WORK_CONFIG_KEY = "CUE_CONFIG";
+  var WORK_CONFIG_SCHEMA = [
+    {
+      key: "share",
+      title: "分享",
+      items: [
+        { key: "autoRun", type: "switch", label: "自动运行", default: false },
+        { key: "hideUpdateLog", type: "switch", label: "隐藏CUEL更新日志", default: false }
+      ]
+    },
+    {
+      key: "runtime",
+      title: "运行",
+      items: [
+        {
+          key: "cloneLimit",
+          type: "switch-number",
+          label: "自定义角色克隆数量限制",
+          default: false,
+          value: 300,
+          min: 1,
+          max: 1e6,
+          step: 1,
+          runtimeKey: "per_entity_clone_limit"
+        },
+        {
+          key: "clonePerFrameLimit",
+          type: "switch-number",
+          label: "自定义每帧克隆数量限制",
+          default: false,
+          value: 300,
+          min: 1,
+          max: 1e6,
+          step: 1,
+          runtimeKey: "entity_max_clones_per_frame"
+        }
+      ]
+    }
+  ];
+  function getConfigItems() {
+    const items = [];
+    for (const section of WORK_CONFIG_SCHEMA) {
+      for (const item of section.items || []) items.push(item);
+    }
+    return items;
+  }
+  function findConfigItem(key) {
+    return getConfigItems().find((item) => item.key === key);
+  }
+  function clampNumber(raw, item) {
+    let n = Number(raw);
+    if (!Number.isFinite(n)) n = Number(item.value ?? 300);
+    n = Math.round(n);
+    if (typeof item.min === "number") n = Math.max(item.min, n);
+    if (typeof item.max === "number") n = Math.min(item.max, n);
+    return n;
+  }
+  function defaultItemValue(item) {
+    if (item.type === "switch-number") {
+      return {
+        enabled: !!item.default,
+        value: clampNumber(item.value ?? 300, item)
+      };
+    }
+    return !!item.default;
+  }
+  function normalizeItemValue(item, raw) {
+    if (item.type === "switch-number") {
+      if (raw && typeof raw === "object") {
+        return {
+          enabled: !!raw.enabled,
+          value: clampNumber(raw.value ?? item.value ?? 300, item)
+        };
+      }
+      if (typeof raw === "number") return { enabled: true, value: clampNumber(raw, item) };
+      if (typeof raw === "boolean") return { enabled: raw, value: clampNumber(item.value ?? 300, item) };
+      return defaultItemValue(item);
+    }
+    if (typeof raw === "boolean") return raw;
+    if (raw === 0 || raw === 1) return !!raw;
+    return !!item.default;
+  }
+  function createDefaultWorkConfig() {
+    const config = {};
+    for (const item of getConfigItems()) config[item.key] = defaultItemValue(item);
+    return config;
+  }
+  function normalizeWorkConfig(raw) {
+    const config = createDefaultWorkConfig();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return config;
+    for (const key of Object.keys(raw)) {
+      const item = findConfigItem(key);
+      if (item) config[key] = normalizeItemValue(item, raw[key]);
+      else config[key] = raw[key];
+    }
+    return config;
+  }
+  var currentConfig = createDefaultWorkConfig();
+  function getWorkConfig() {
+    return currentConfig;
+  }
+  function isWorkConfigEnabled(key) {
+    const value = currentConfig[key];
+    if (value && typeof value === "object") return !!value.enabled;
+    return !!value;
+  }
+  function getSerializableWorkConfig() {
+    const defaults = createDefaultWorkConfig();
+    const items = getConfigItems();
+    const out = {};
+    let changed = false;
+    for (const item of items) {
+      const value = normalizeItemValue(item, currentConfig[item.key]);
+      out[item.key] = value;
+      if (JSON.stringify(value) !== JSON.stringify(defaults[item.key])) changed = true;
+    }
+    for (const key of Object.keys(currentConfig)) {
+      if (items.some((item) => item.key === key)) continue;
+      out[key] = currentConfig[key];
+      changed = true;
+    }
+    return changed ? JSON.parse(JSON.stringify(out)) : null;
+  }
+  var runtimeOriginals = /* @__PURE__ */ new WeakMap();
+  function getRuntimeManager() {
+    try {
+      if (!heart) return null;
+      return heart.runtime_manager || heart.get_runtime_manager?.() || null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function applyRuntimeConfig() {
+    const rm = getRuntimeManager();
+    const runMgr = rm?.run_mgr;
+    const configApi = runMgr?.config;
+    const target = configApi?.config;
+    if (!runMgr || !configApi || !target || typeof target !== "object") return false;
+    let originals = runtimeOriginals.get(runMgr);
+    if (!originals) {
+      originals = /* @__PURE__ */ Object.create(null);
+      runtimeOriginals.set(runMgr, originals);
+    }
+    const updates = {};
+    let changed = false;
+    for (const item of getConfigItems()) {
+      if (item.type !== "switch-number" || !item.runtimeKey) continue;
+      const key = item.runtimeKey;
+      if (!(key in originals)) originals[key] = target[key];
+      const value = currentConfig[item.key];
+      const desired = value?.enabled ? clampNumber(value.value, item) : originals[key];
+      if (desired === void 0) continue;
+      if (target[key] !== desired) {
+        updates[key] = desired;
+        changed = true;
+      }
+    }
+    if (!changed) return true;
+    try {
+      for (const key of Object.keys(updates)) target[key] = updates[key];
+      if (typeof configApi.set === "function") {
+        configApi.set(updates);
+      } else {
+        const eventBus = runMgr.event_bus || rm.event_bus || heart?.get_event_bus?.();
+        eventBus?.system?.config_updated?.send?.();
+      }
+      log("应用作品运行配置", updates);
+    } catch (e) {
+      error("应用作品运行配置失败", e);
+    }
+    return true;
+  }
+  var runtimeWatchTimer = null;
+  function initWorkConfig() {
+    if (runtimeWatchTimer) return;
+    runtimeWatchTimer = setInterval(() => {
+      applyRuntimeConfig();
+    }, 500);
+    applyRuntimeConfig();
+  }
+  var autoRunPhase = "idle";
+  var autoRunHeld = false;
+  var autoRunTimer = null;
+  function isWorkRunning() {
+    try {
+      if (!heart) return false;
+      const data = heart.runtime_data || heart.get_runtime_data?.();
+      if (!data) return false;
+      if (typeof data.is_running === "function") return !!data.is_running();
+      if (typeof data.run_status === "number") return data.run_status === 0;
+      if (typeof data.run_status === "boolean") return data.run_status;
+    } catch (e) {
+    }
+    return false;
+  }
+  function cancelAutoRunTimer() {
+    if (autoRunTimer) {
+      clearTimeout(autoRunTimer);
+      autoRunTimer = null;
+    }
+  }
+  function resumeWorkAutoRun() {
+    if (!autoRunHeld) return;
+    autoRunHeld = false;
+    scheduleAutoRun();
+  }
+  function scheduleAutoRun() {
+    if (!isWorkConfigEnabled("autoRun") || autoRunHeld) {
+      if (!isWorkConfigEnabled("autoRun")) {
+        cancelAutoRunTimer();
+        if (autoRunPhase === "pending") autoRunPhase = "idle";
+      }
+      return;
+    }
+    if (autoRunPhase === "pending" || autoRunPhase === "fired") return;
+    if (isWorkRunning()) {
+      autoRunPhase = "fired";
+      return;
+    }
+    autoRunPhase = "pending";
+    const startAt = Date.now() + (isPlayer() ? 0 : 1200);
+    const deadline = Date.now() + 2e4;
+    const tryOnce = () => {
+      autoRunTimer = null;
+      if (!isWorkConfigEnabled("autoRun") || autoRunHeld) {
+        if (!autoRunHeld) autoRunPhase = "idle";
+        else autoRunPhase = "idle";
+        return;
+      }
+      if (isWorkRunning()) {
+        autoRunPhase = "fired";
+        return;
+      }
+      if (Date.now() < startAt) {
+        autoRunTimer = setTimeout(tryOnce, 100);
+        return;
+      }
+      let triggered = false;
+      try {
+        triggered = !!adapter.autoRun?.();
+      } catch (e) {
+        error("自动运行失败", e);
+      }
+      if (triggered) {
+        autoRunPhase = "fired";
+        return;
+      }
+      if (Date.now() > deadline) {
+        autoRunPhase = "idle";
+        return;
+      }
+      autoRunTimer = setTimeout(tryOnce, 200);
+    };
+    tryOnce();
+  }
+  function dismissUpdateDialogIfHidden() {
+    if (!isWorkConfigEnabled("hideUpdateLog")) return;
+    try {
+      document.querySelectorAll(".cuel-update-dialog").forEach((el) => el.remove());
+    } catch (e) {
+    }
+  }
+  function applyWorkConfig() {
+    initWorkConfig();
+    applyRuntimeConfig();
+    dismissUpdateDialogIfHidden();
+    if (isWorkConfigEnabled("autoRun")) {
+      scheduleAutoRun();
+    } else if (autoRunPhase === "pending") {
+      cancelAutoRunTimer();
+      autoRunPhase = "idle";
+    }
+  }
+  function loadWorkConfig(raw, options = {}) {
+    currentConfig = normalizeWorkConfig(raw);
+    autoRunPhase = "idle";
+    cancelAutoRunTimer();
+    autoRunHeld = !!options.holdAutoRun;
+    log("作品配置已加载", currentConfig);
+    applyWorkConfig();
+  }
+  function setWorkConfigItem(key, value) {
+    const item = findConfigItem(key);
+    if (!item) return;
+    const next = normalizeItemValue(item, value);
+    currentConfig = { ...currentConfig, [key]: next };
+    applyWorkConfig();
+  }
+  function resetWorkConfig() {
+    currentConfig = createDefaultWorkConfig();
+    autoRunPhase = "idle";
+    cancelAutoRunTimer();
+    applyWorkConfig();
+  }
+
   // src/features/workdata.js
   var extDataKey = "CUE";
   var TRUST_WARN = "您正在播放的作品使用了扩展，具有安全风险，请确认此作品和以下扩展是可信的，恶意的作品或扩展可以盗取您的账号，加载器开发团队不会承担扩展造成的任何损失。";
@@ -3598,30 +4040,36 @@ exports.extension = {
       }
     }
   }
-  function extractBnWorkExtData(json) {
+  function extractBnWorkData(json) {
     let extData = null;
+    let config = null;
     forEachBlockEntity(json, (entity) => {
       const xml = entity.blocksXML;
       if (typeof xml !== "string" || !xml.includes(BN_EXT_TAG)) return;
       entity.blocksXML = xml.replace(/<BN_WORK_EXT_DATA>[\s\S]*?<\/BN_WORK_EXT_DATA>/g, "");
       const match = /<BN_WORK_EXT_DATA>([\s\S]*?)<\/BN_WORK_EXT_DATA>/.exec(xml);
-      if (!match || extData) return;
+      if (!match) return;
       try {
         const parsed = JSON.parse(match[1]);
-        const candidate = parsed && typeof parsed === "object" && parsed[extDataKey] && typeof parsed[extDataKey] === "object" ? parsed[extDataKey] : parsed;
-        if (candidate && typeof candidate === "object" && Object.keys(candidate).length) extData = candidate;
+        if (!parsed || typeof parsed !== "object") return;
+        if (!extData) {
+          const candidate = parsed[extDataKey] && typeof parsed[extDataKey] === "object" ? parsed[extDataKey] : parsed;
+          if (candidate && typeof candidate === "object" && Object.keys(candidate).length) extData = candidate;
+        }
+        if (!config && parsed[WORK_CONFIG_KEY] && typeof parsed[WORK_CONFIG_KEY] === "object") config = parsed[WORK_CONFIG_KEY];
       } catch (e) {
         error("解析 BN 扩展数据失败", e);
       }
     });
-    return extData;
+    return { extData, config };
   }
   function transformBnWorkData(text) {
     if (typeof text !== "string" || !text.includes(BN_EXT_TAG)) return text;
     try {
       const json = JSON.parse(text);
-      const extData = extractBnWorkExtData(json);
+      const { extData, config } = extractBnWorkData(json);
       if (extData) json[extDataKey] = Object.assign({}, json[extDataKey], extData);
+      if (config) json[WORK_CONFIG_KEY] = Object.assign({}, json[WORK_CONFIG_KEY], config);
       return JSON.stringify(json);
     } catch (e) {
       error("处理 BN 作品扩展数据失败", e);
@@ -3633,6 +4081,9 @@ exports.extension = {
     Object.keys(exts).forEach((key) => {
       json[extDataKey][key] = exts[key];
     });
+    const config = getSerializableWorkConfig();
+    if (config) json[WORK_CONFIG_KEY] = config;
+    else delete json[WORK_CONFIG_KEY];
     log("修改后作品数据", json);
     return json;
   }
@@ -3640,17 +4091,23 @@ exports.extension = {
     try {
       const json = JSON.parse(text);
       log("作品数据", json);
-      if (!json[extDataKey]) {
-        const bnExtData = extractBnWorkExtData(json);
-        if (bnExtData) json[extDataKey] = bnExtData;
+      if (!json[extDataKey] || json[WORK_CONFIG_KEY] === void 0) {
+        const bnData = extractBnWorkData(json);
+        if (!json[extDataKey] && bnData.extData) json[extDataKey] = bnData.extData;
+        if (json[WORK_CONFIG_KEY] === void 0 && bnData.config) json[WORK_CONFIG_KEY] = bnData.config;
       }
-      if (json[extDataKey]) {
+      const extData = json[extDataKey];
+      const hasExt = !!(extData && typeof extData === "object" && Object.keys(extData).length);
+      loadWorkConfig(json[WORK_CONFIG_KEY] ?? null, { holdAutoRun: hasExt });
+      if (hasExt) {
         let installAllExt = function() {
-          for (const key of Object.keys(extData))
-            if (typeof extData[key] === "string") installExt(extData[key]);
-            else installExt(extData[key]._sourceCode, true, key);
+          const tasks = [];
+          for (const key of Object.keys(extData)) {
+            if (typeof extData[key] === "string") tasks.push(installExt(extData[key]));
+            else tasks.push(installExt(extData[key]._sourceCode, true, key));
+          }
+          Promise.allSettled(tasks).then(() => resumeWorkAutoRun());
         };
-        const extData = json[extDataKey];
         log("扩展数据", extData);
         if (isPlayer()) {
           let extItem = function(text2) {
@@ -3993,6 +4450,121 @@ exports.extension = {
     if (extShopBtn) extShopBtn.addEventListener("click", openExtShop);
     else error("无法添加扩展商城按钮");
     return extShopBtn;
+  }
+
+  // src/ui/work-config.js
+  var dialogEl = null;
+  function getDialog() {
+    if (dialogEl && document.body.contains(dialogEl)) return dialogEl;
+    ensureStyles("workConfig");
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<mdui-dialog class="cuel-work-config" headline="作品配置" icon="settings" close-on-overlay-click close-on-esc>
+    <div class="cuel-work-config__body"></div>
+    <div slot="action" class="cuel-work-config__actions">
+      <mdui-button variant="text" class="cuel-work-config__reset">恢复默认</mdui-button>
+      <mdui-button variant="filled" class="cuel-work-config__ok">完成</mdui-button>
+    </div>
+  </mdui-dialog>`
+    );
+    dialogEl = document.body.querySelector(".cuel-work-config");
+    if (!dialogEl) return null;
+    dialogEl.querySelector(".cuel-work-config__reset").addEventListener("click", () => {
+      resetWorkConfig();
+      renderConfig(dialogEl);
+    });
+    const close = () => {
+      renderConfig(dialogEl);
+      dialogEl.open = false;
+    };
+    dialogEl.querySelector(".cuel-work-config__ok").addEventListener("click", close);
+    return dialogEl;
+  }
+  function renderConfig(dialog) {
+    const body = dialog.querySelector(".cuel-work-config__body");
+    if (!body) return;
+    const config = getWorkConfig();
+    body.innerHTML = "";
+    for (const section of WORK_CONFIG_SCHEMA) {
+      const sectionEl = document.createElement("div");
+      sectionEl.className = "cuel-work-config__section";
+      const title = document.createElement("div");
+      title.className = "cuel-work-config__section-title";
+      title.textContent = section.title || "";
+      sectionEl.appendChild(title);
+      for (const item of section.items || []) {
+        const row = document.createElement("div");
+        row.className = "cuel-work-config__row";
+        const label = document.createElement("div");
+        label.className = "cuel-work-config__label";
+        label.textContent = item.label || item.key;
+        row.appendChild(label);
+        const control = document.createElement("div");
+        control.className = "cuel-work-config__control";
+        const value = config[item.key];
+        if (item.type === "switch") {
+          const sw = document.createElement("mdui-switch");
+          sw.checked = !!value;
+          sw.addEventListener("change", () => {
+            setWorkConfigItem(item.key, !!sw.checked);
+          });
+          control.appendChild(sw);
+        } else if (item.type === "switch-number") {
+          const sw = document.createElement("mdui-switch");
+          sw.checked = !!value?.enabled;
+          const input = document.createElement("mdui-text-field");
+          input.className = "cuel-work-config__number";
+          input.setAttribute("type", "number");
+          input.setAttribute("variant", "outlined");
+          input.setAttribute("min", String(item.min ?? 1));
+          input.setAttribute("max", String(item.max ?? 1e6));
+          input.setAttribute("step", String(item.step ?? 1));
+          input.value = String(value?.value ?? item.value ?? 300);
+          input.disabled = !sw.checked;
+          const commit = () => {
+            setWorkConfigItem(item.key, { enabled: !!sw.checked, value: input.value });
+            const normalized = getWorkConfig()[item.key];
+            input.value = String(normalized?.value ?? item.value ?? 300);
+          };
+          sw.addEventListener("change", () => {
+            input.disabled = !sw.checked;
+            commit();
+          });
+          input.addEventListener("input", () => {
+            if (!sw.checked) return;
+            setWorkConfigItem(item.key, { enabled: true, value: input.value });
+          });
+          input.addEventListener("change", commit);
+          input.addEventListener("blur", commit);
+          control.appendChild(sw);
+          control.appendChild(input);
+        } else {
+          continue;
+        }
+        row.appendChild(control);
+        sectionEl.appendChild(row);
+      }
+      body.appendChild(sectionEl);
+    }
+  }
+  function openWorkConfig() {
+    const dialog = getDialog();
+    if (!dialog) return;
+    renderConfig(dialog);
+    dialog.open = true;
+  }
+  async function extWorkConfig() {
+    getDialog();
+    const btnText = "作品配置";
+    try {
+      const btn = await adapter.addMenuButton(btnText);
+      if (btn) btn.addEventListener("click", openWorkConfig);
+      else log("当前环境没有可注入的作品配置菜单项");
+      return btn;
+    } catch (e) {
+      log("添加作品配置菜单项失败", e);
+      return void 0;
+    }
   }
 
   // src/vendor/pinyin-dict.js
@@ -6186,16 +6758,36 @@ exports.extension = {
   async function betterNemo() {
     BN_CUEL_BRIDGE.CUE_EXTS = exts;
     BN_CUEL_BRIDGE.installExt = installExt;
-    function installAll() {
-      const extData = BN_CUEL_BRIDGE.WORK_EXT_DATA[extDataKey];
-      if (!extData) return;
-      Object.keys(extData).forEach((key) => {
-        log("安装扩展", extData[key].title);
-        installExt(extData[key]._sourceCode, true, key);
+    try {
+      Object.defineProperty(BN_CUEL_BRIDGE, "getWorkConfig", {
+        value: getSerializableWorkConfig,
+        configurable: true,
+        enumerable: false
       });
+    } catch (e) {
+      BN_CUEL_BRIDGE.getWorkConfig = getSerializableWorkConfig;
     }
-    if (BN_CUEL_BRIDGE.WORK_EXT_DATA === null) BN_CUEL_BRIDGE.on("workExtDataLoaded", installAll);
-    else installAll();
+    function applyWorkExtData() {
+      const workData = BN_CUEL_BRIDGE.WORK_EXT_DATA;
+      if (!workData || typeof workData !== "object") {
+        loadWorkConfig(null);
+        return;
+      }
+      const extData = workData[extDataKey];
+      const hasExt = !!(extData && typeof extData === "object" && Object.keys(extData).length);
+      loadWorkConfig(workData[WORK_CONFIG_KEY] || null, { holdAutoRun: hasExt });
+      if (!hasExt) {
+        resumeWorkAutoRun();
+        return;
+      }
+      const tasks = Object.keys(extData).map((key) => {
+        log("安装扩展", extData[key].title);
+        return installExt(extData[key]._sourceCode, true, key);
+      });
+      Promise.allSettled(tasks).then(() => resumeWorkAutoRun());
+    }
+    if (BN_CUEL_BRIDGE.WORK_EXT_DATA === null) BN_CUEL_BRIDGE.on("workExtDataLoaded", applyWorkExtData);
+    else applyWorkExtData();
   }
 
   // src/features/fix.js
@@ -6270,6 +6862,7 @@ exports.extension = {
     dialog.querySelector(`.${SCRIPT_NAME}UpdateDialog__close`).onclick = () => dialog.remove();
   }
   async function maybeShowUpdateDialog() {
+    if (isWorkConfigEnabled("hideUpdateLog")) return;
     if (storage.get("UPDATE_DESC") === SCRIPT_UPDATE_DESC) return;
     storage.set("UPDATE_DESC", SCRIPT_UPDATE_DESC);
     await showUpdateDialog();
@@ -6295,6 +6888,7 @@ exports.extension = {
     }
     log("成功获取 heart", heart);
     window.heart = heart;
+    initWorkConfig();
     heart.event_bus?.error?.all?.immediate?.sub?.((e) => {
       error(e.error?.stack);
     });
@@ -6324,9 +6918,10 @@ exports.extension = {
         window.CUEL_NATIVE_ACTION = (action) => {
           if (action === "import") openExtImport();
           else if (action === "shop") openExtShop();
+          else if (action === "workconfig" || action === "config") openWorkConfig();
         };
         addExtImportBtn();
-        extShop();
+        extShop().catch(error).then(() => extWorkConfig()).catch(error);
       }
       await reloadToolbox();
       setInterval(() => reloadToolbox(), 2e3);

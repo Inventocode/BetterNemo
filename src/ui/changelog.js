@@ -10,6 +10,7 @@ import { SCRIPT_NAME } from "../core/env.js";
 import { storage, getElement } from "../core/utils.js";
 import { UPDATE_BANNER } from "./assets/update-banner.js";
 import { UPDATE_DIALOG_CLS } from "./styles.js";
+import { isWorkConfigEnabled } from "../features/work-config.js";
 
 /** 当前版本的更新说明（与 storage 里的 UPDATE_DESC 比对，变化时弹一次） */
 export const SCRIPT_UPDATE_DESC = `
@@ -88,6 +89,8 @@ export async function showUpdateDialog(body = renderChangelog()) {
 
 /** 版本变化时弹一次更新说明（与 storage 中的上一版本文案比对） */
 export async function maybeShowUpdateDialog() {
+    // 作品配置「隐藏CUEL更新日志」开启时不弹，也不消耗本次版本的展示机会
+    if (isWorkConfigEnabled("hideUpdateLog")) return;
     if (storage.get("UPDATE_DESC") === SCRIPT_UPDATE_DESC) return;
     storage.set("UPDATE_DESC", SCRIPT_UPDATE_DESC);
     await showUpdateDialog();

@@ -3,6 +3,7 @@
 // 扩展安装走「无 Blockly」模式，只注册运行时 domain function。
 
 import { KittenAdapter } from "./kitten.js";
+import { tapFirstSelector } from "./base.js";
 import { heart } from "../core/store.js";
 
 export class KittenPlayerAdapter extends KittenAdapter {
@@ -27,6 +28,11 @@ export class KittenPlayerAdapter extends KittenAdapter {
     }
 
     applyFix() {}
+
+    autoRun() {
+        // K3 网页播放器：封面上的播放按钮（未加载完时点击会登记 auto_play，加载完自动开始）
+        return tapFirstSelector([".CUI-player-cover-play-btn", "#playerStart"]);
+    }
 }
 
 export const kittenPlayer = new KittenPlayerAdapter();

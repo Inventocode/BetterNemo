@@ -7,6 +7,7 @@ import { knNewToast } from "../ui/toast.js";
 import { EXT_DIALOG_CLS } from "../ui/styles.js";
 import { adapter } from "../adapters/index.js";
 import { installExt } from "./install.js";
+import { WORK_CONFIG_KEY, getSerializableWorkConfig, loadWorkConfig, resumeWorkAutoRun } from "./work-config.js";
 
 export const extDataKey = "CUE";
 
@@ -74,39 +75,54 @@ function forEachBlockEntity(json, visit) {
 }
 
 /**
- * 从 Nemo 作品 JSON 里抽出 BN 扩展数据，并把标签从 blocksXML 中剥离。
+ * 从 Nemo 作品 JSON 里抽出 BN 扩展数据与作品配置，并把标签从 blocksXML 中剥离。
  * @param {any} json 已解析的作品数据（原地修改）
- * @returns {Record<string, any> | null} 扩展 type -> 扩展对象；没有扩展数据返回 null
+ * @returns {{ extData: Record<string, any> | null, config: Record<string, any> | null }}
  */
-export function extractBnWorkExtData(json) {
+export function extractBnWorkData(json) {
     let extData = null;
+    let config = null;
     forEachBlockEntity(json, entity => {
         const xml = entity.blocksXML;
         if (typeof xml !== "string" || !xml.includes(BN_EXT_TAG)) return;
         entity.blocksXML = xml.replace(/<BN_WORK_EXT_DATA>[\s\S]*?<\/BN_WORK_EXT_DATA>/g, "");
         const match = /<BN_WORK_EXT_DATA>([\s\S]*?)<\/BN_WORK_EXT_DATA>/.exec(xml);
-        if (!match || extData) return;
+        if (!match) return;
         try {
             const parsed = JSON.parse(match[1]);
-            const candidate = parsed && typeof parsed === "object" && parsed[extDataKey] && typeof parsed[extDataKey] === "object" ? parsed[extDataKey] : parsed;
-            if (candidate && typeof candidate === "object" && Object.keys(candidate).length) extData = candidate;
+            if (!parsed || typeof parsed !== "object") return;
+            if (!extData) {
+                const candidate = parsed[extDataKey] && typeof parsed[extDataKey] === "object" ? parsed[extDataKey] : parsed;
+                if (candidate && typeof candidate === "object" && Object.keys(candidate).length) extData = candidate;
+            }
+            if (!config && parsed[WORK_CONFIG_KEY] && typeof parsed[WORK_CONFIG_KEY] === "object") config = parsed[WORK_CONFIG_KEY];
         } catch (e) {
             error("解析 BN 扩展数据失败", e);
         }
     });
-    return extData;
+    return { extData, config };
 }
 
 /**
- * 把 Nemo 作品响应文本转成通用格式：剥离 <BN_WORK_EXT_DATA>，并把扩展数据合并到顶层 CUE 字段。
- * 宿主（Nemo 播放器）读取响应前就拿到干净的作品数据。
+ * 兼容旧接口：只返回扩展数据。
+ * @param {any} json
+ * @returns {Record<string, any> | null}
+ */
+export function extractBnWorkExtData(json) {
+    return extractBnWorkData(json).extData;
+}
+
+/**
+ * 把 Nemo 作品响应文本转成通用格式：剥离 <BN_WORK_EXT_DATA>，并把扩展数据与作品配置
+ * 合并到顶层 CUE / CUE_CONFIG 字段。宿主（Nemo 播放器）读取响应前就拿到干净的作品数据。
  */
 export function transformBnWorkData(text) {
     if (typeof text !== "string" || !text.includes(BN_EXT_TAG)) return text;
     try {
         const json = JSON.parse(text);
-        const extData = extractBnWorkExtData(json);
+        const { extData, config } = extractBnWorkData(json);
         if (extData) json[extDataKey] = Object.assign({}, json[extDataKey], extData);
+        if (config) json[WORK_CONFIG_KEY] = Object.assign({}, json[WORK_CONFIG_KEY], config);
         return JSON.stringify(json);
     } catch (e) {
         error("处理 BN 作品扩展数据失败", e);
@@ -119,6 +135,9 @@ export function modifyWorkData(json) {
     Object.keys(exts).forEach(key => {
         json[extDataKey][key] = exts[key];
     });
+    const config = getSerializableWorkConfig();
+    if (config) json[WORK_CONFIG_KEY] = config;
+    else delete json[WORK_CONFIG_KEY];
     log("修改后作品数据", json);
     return json;
 }
@@ -127,18 +146,25 @@ export function processResponseText(text) {
     try {
         const json = JSON.parse(text);
         log("作品数据", json);
-        if (!json[extDataKey]) {
+        if (!json[extDataKey] || json[WORK_CONFIG_KEY] === undefined) {
             // 兜底：未经过 transformBnWorkData 的 Nemo 作品（如 responseType=json）直接在这里提取
-            const bnExtData = extractBnWorkExtData(json);
-            if (bnExtData) json[extDataKey] = bnExtData;
+            const bnData = extractBnWorkData(json);
+            if (!json[extDataKey] && bnData.extData) json[extDataKey] = bnData.extData;
+            if (json[WORK_CONFIG_KEY] === undefined && bnData.config) json[WORK_CONFIG_KEY] = bnData.config;
         }
-        if (json[extDataKey]) {
-            const extData = json[extDataKey];
+        const extData = json[extDataKey];
+        const hasExt = !!(extData && typeof extData === "object" && Object.keys(extData).length);
+        // 有扩展时先等扩展安装完成（播放器还包含用户信任确认），再让「自动运行」触发
+        loadWorkConfig(json[WORK_CONFIG_KEY] ?? null, { holdAutoRun: hasExt });
+        if (hasExt) {
             log("扩展数据", extData);
             function installAllExt() {
-                for (const key of Object.keys(extData))
-                    if (typeof extData[key] === "string") installExt(extData[key]);
-                    else installExt(extData[key]._sourceCode, true, key);
+                const tasks = [];
+                for (const key of Object.keys(extData)) {
+                    if (typeof extData[key] === "string") tasks.push(installExt(extData[key]));
+                    else tasks.push(installExt(extData[key]._sourceCode, true, key));
+                }
+                Promise.allSettled(tasks).then(() => resumeWorkAutoRun());
             }
             if (isPlayer()) {
                 if (isEnv(ENV.KITTEN3_PLAYER, ENV.KITTEN4_PLAYER, ENV.BN_PLAYER)) {

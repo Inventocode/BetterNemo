@@ -1,6 +1,6 @@
 // Kitten 编辑器（编程猫 Kitten）适配器。
 
-import { Adapter } from "./base.js";
+import { Adapter, clickFirstSelector } from "./base.js";
 import { exts, webpackReq, heart, setWebpackReq, setHeart } from "../core/store.js";
 import { log, error, isRecord, getElement, textToXml, getWorkspace } from "../core/utils.js";
 import { ensureStyles } from "../ui/styles.js";
@@ -80,6 +80,11 @@ export class KittenAdapter extends Adapter {
 
     applyFix() {
         ensureStyles("fixes");
+    }
+
+    autoRun() {
+        // Kitten3 / Kitten4 编辑器舞台运行按钮（.btn-start-wrap 下的 #btn_trigger）
+        return clickFirstSelector(["#btn_trigger", '[class*="btn-start-wrap"] [data-report-click]']);
     }
 }
 

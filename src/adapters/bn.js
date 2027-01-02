@@ -1,6 +1,6 @@
 // BetterNemo 自身环境适配器（通过 HookRuntime 直接取 heart）。
 
-import { Adapter } from "./base.js";
+import { Adapter, tapFirstSelector } from "./base.js";
 import { exts, heart, setHeart, isTurboWarpExt } from "../core/store.js";
 import { log, getWorkspace } from "../core/utils.js";
 
@@ -40,6 +40,20 @@ export class BnAdapter extends Adapter {
     async addMenuButton(text) {
         // BN 环境由 utils.js 的 dsbridge 拦截提供导入入口，不注入菜单按钮
         return undefined;
+    }
+
+    autoRun() {
+        // Nemo 网页播放器 / 编辑器封面播放按钮
+        if (tapFirstSelector([".CUI-player-cover-play-btn", "#playerStart"])) return true;
+        // Nemo App WebView：与原生播放按钮一致，向页面桥接发送 SET_RUN_STATE
+        try {
+            const dsf = window._dsf;
+            if (dsf && typeof dsf.postMessage === "function") {
+                dsf.postMessage("SET_RUN_STATE", "true");
+                return true;
+            }
+        } catch (e) {}
+        return false;
     }
 }
 

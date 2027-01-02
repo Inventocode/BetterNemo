@@ -1,6 +1,6 @@
 // Kitten N 编辑器适配器（kn.codemao.cn/editor）。
 
-import { Adapter } from "./base.js";
+import { Adapter, clickFirstSelector } from "./base.js";
 import { exts, webpackReq, heart, setWebpackReq, setHeart, kn as knStore, isTurboWarpExt } from "../core/store.js";
 import { log, getElement, getWorkspace } from "../core/utils.js";
 import { ensureStyles } from "../ui/styles.js";
@@ -200,6 +200,30 @@ export class KnAdapter extends Adapter {
 
     getStageTarget(entityId) {
         return knStore.stageUtils.getStageTarget(entityId);
+    }
+
+    autoRun() {
+        // KN 编辑器：优先调用宿主运行入口 handleRunnerClick(true)，找不到时回退舞台运行按钮
+        const pickRunner = exportsValue => {
+            if (!exportsValue || (typeof exportsValue !== "object" && typeof exportsValue !== "function")) return undefined;
+            return typeof exportsValue.handleRunnerClick === "function" ? exportsValue.handleRunnerClick : undefined;
+        };
+        if (webpackReq) {
+            const cached = scanCachedModules(webpackReq, pickRunner);
+            if (cached) {
+                cached(true);
+                return true;
+            }
+            const probed = probeFactories(webpackReq, {
+                sourceMatch: source => source.includes("handleRunnerClick"),
+                visit: pickRunner,
+            });
+            if (probed) {
+                probed(true);
+                return true;
+            }
+        }
+        return clickFirstSelector(["#btn_trigger", "#playerStart", ".CUI-player-cover-play-btn"]);
     }
 }
 

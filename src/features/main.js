@@ -7,6 +7,8 @@ import { installExt } from "./install.js";
 import { addExtImportBtn, openExtImport } from "./import.js";
 import { hijackXhrReq } from "./workdata.js";
 import { extShop, openExtShop } from "../ui/shop.js";
+import { extWorkConfig, openWorkConfig } from "../ui/work-config.js";
+import { initWorkConfig } from "./work-config.js";
 import { knPro } from "./kn/knpro.js";
 import { hookKnNativeSave } from "./kn/native-save.js";
 import { betterNemo } from "./bn.js";
@@ -45,6 +47,7 @@ async function main() {
     log("成功获取 heart", heart);
     // 暴露 heart 到全局
     window.heart = heart;
+    initWorkConfig();
 
     // 部分宿主（网页播放器）的 event_bus.error 没有 all.immediate 订阅接口，存在才挂
     heart.event_bus?.error?.all?.immediate?.sub?.((e) => {
@@ -84,9 +87,14 @@ async function main() {
             window.CUEL_NATIVE_ACTION = (action) => {
                 if (action === "import") openExtImport();
                 else if (action === "shop") openExtShop();
+                else if (action === "workconfig" || action === "config") openWorkConfig();
             };
             addExtImportBtn();
-            extShop();
+            // 先加扩展商城，再在它后面加作品配置（保持菜单顺序）
+            extShop()
+                .catch(error)
+                .then(() => extWorkConfig())
+                .catch(error);
         }
         // 初次加载工具箱
         await reloadToolbox();

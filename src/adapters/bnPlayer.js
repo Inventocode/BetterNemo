@@ -2,7 +2,7 @@
 // 宿主是独立的 webpack 5 构建（webpackChunknemo），heart 通过单例模块暴露，
 // 播放器没有积木编辑区，只注册运行时 domain function / action。
 
-import { Adapter } from "./base.js";
+import { Adapter, tapFirstSelector } from "./base.js";
 import { heart, setWebpackReq, setHeart } from "../core/store.js";
 import { log } from "../core/utils.js";
 import { probeFactories } from "../core/probe.js";
@@ -150,6 +150,19 @@ export class BnPlayerAdapter extends Adapter {
     }
 
     applyFix() {}
+
+    autoRun() {
+        if (tapFirstSelector([".CUI-player-cover-play-btn", "#playerStart"])) return true;
+        // Nemo 网页播放器同样保留 dsbridge 的 SET_RUN_STATE 入口
+        try {
+            const dsf = window._dsf;
+            if (dsf && typeof dsf.postMessage === "function") {
+                dsf.postMessage("SET_RUN_STATE", "true");
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
 }
 
 export const bnPlayer = new BnPlayerAdapter();

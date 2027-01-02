@@ -69,4 +69,51 @@ export class Adapter {
     getStageTarget(entityId) {
         return undefined;
     }
+
+    /**
+     * 尝试触发宿主「运行 / 播放」入口（作品配置「自动运行」使用）。
+     * @returns {boolean} 是否已触发
+     */
+    autoRun() {
+        return false;
+    }
+}
+
+/**
+ * 依次查找并点击第一个匹配的选择器（各宿主运行按钮都走这里，方便统一兜底）。
+ * @param {string[]} selectors
+ * @returns {boolean} 是否点击了某个元素
+ */
+export function clickFirstSelector(selectors) {
+    for (const selector of selectors) {
+        try {
+            const el = document.querySelector(selector);
+            if (el) {
+                el.click();
+                return true;
+            }
+        } catch (e) {}
+    }
+    return false;
+}
+
+/**
+ * 移动端宿主有些运行按钮只监听 touchstart（例如 KN 播放器的 #playerStart），
+ * 这里同时补一个 touchstart 再 click，覆盖各类宿主绑定方式。
+ * @param {string[]} selectors
+ * @returns {boolean}
+ */
+export function tapFirstSelector(selectors) {
+    for (const selector of selectors) {
+        try {
+            const el = document.querySelector(selector);
+            if (!el) continue;
+            try {
+                el.dispatchEvent(new Event("touchstart", { bubbles: true, cancelable: true }));
+            } catch (e) {}
+            el.click();
+            return true;
+        } catch (e) {}
+    }
+    return false;
 }

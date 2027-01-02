@@ -46,6 +46,15 @@ export async function hijackNative() {
                     const WORK_EXT_DATA = {
                         CUE: window.BN_CUEL_BRIDGE.CUE_EXTS,
                     };
+                    try {
+                        const workConfig =
+                            typeof window.BN_CUEL_BRIDGE.getWorkConfig === "function"
+                                ? window.BN_CUEL_BRIDGE.getWorkConfig()
+                                : null;
+                        if (workConfig) WORK_EXT_DATA.CUE_CONFIG = workConfig;
+                    } catch (e) {
+                        console.error("读取作品配置失败", e);
+                    }
                     data.xml[dataKeys[0]] += `<BN_WORK_EXT_DATA>${JSON.stringify(WORK_EXT_DATA)}</BN_WORK_EXT_DATA>`;
                     args = [
                         "_dsb.returnValue",

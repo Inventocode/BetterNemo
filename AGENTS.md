@@ -40,7 +40,7 @@ workspace.html
 | utils → CUELoader | `WORK_EXT_DATA` | 从作品里解析出的扩展数据（`{CUE: {...}}`） |
 | utils → CUELoader | `emit("workExtDataLoaded")` | 数据就绪通知（可能晚于 CUELoader 加载） |
 
-**持久化载体**：扩展数据以 `<BN_WORK_EXT_DATA>{json}</BN_WORK_EXT_DATA>` 追加在作品 XML 首个块末尾。保存时 `bn/utils/native.js` 劫持 `dsbridge.call`（`REQUEST_ALL_SAVE_DATA`）写入；加载时劫持 `_dsaf.postMessageAsyn`（`LOAD_BCM`）剥离还原。
+**持久化载体**：扩展数据与作品配置以 `<BN_WORK_EXT_DATA>{"CUE":{...},"CUE_CONFIG":{...}}</BN_WORK_EXT_DATA>` 追加在作品 XML 首个块末尾（`CUE_CONFIG` 仅在非默认配置时写入）。保存时 `bn/utils/native.js` 劫持 `dsbridge.call`（`REQUEST_ALL_SAVE_DATA`）写入，配置对象通过 `BN_CUEL_BRIDGE.getWorkConfig()` 读取；加载时劫持 `_dsaf.postMessageAsyn`（`LOAD_BCM`）剥离还原。普通作品 JSON 里配置字段为顶层 `CUE_CONFIG`，由 `src/features/work-config.js` 统一读写。
 
 改这段 = 改**存档格式**，必须向后兼容旧作品。
 
@@ -62,8 +62,8 @@ workspace.html
   `install()` 注入 `__bnFilePicker` 桥对象，并在页面加载后补注入标准 API 垫片，原生实现 Android WebView 缺失的
   `window.showOpenFilePicker`（`ACTION_OPEN_DOCUMENT` + 无界面 `PickerFragment` 拿 Activity 结果，base64 回传，JS 构造 `File`）。
   Web 端只调用标准 `showOpenFilePicker`（BN 的扩展导入、Nemo 自定义选择文件都走它），不再依赖 DroidNet 文件选择器。
-- **KN 原生菜单与存档**：`PickCatQuitPop.onCreate` 调 `BnKnMenu.attach` 追加「导入扩展 / 扩展商城」按钮（复用原按钮样式），
-  点击用 `BnCloudInject.evalInEditor` 调页面 `window.CUEL_NATIVE_ACTION('import'|'shop')`；`BnCloudInject.onLoaded` 记录编辑器 WebView。
+- **KN 原生菜单与存档**：`PickCatQuitPop.onCreate` 调 `BnKnMenu.attach` 追加「导入扩展 / 扩展商城 / 作品配置」按钮（复用原按钮样式；单行放不下时把新增按钮折到菜单栏下方新行），
+  点击用 `BnCloudInject.evalInEditor` 调页面 `window.CUEL_NATIVE_ACTION('import'|'shop'|'workconfig')`；`BnCloudInject.onLoaded` 记录编辑器 WebView。
   KN 原生端存档走 `network.fileUpload` 桥而非 XHR，`src/features/kn/native-save.js` 劫持 `_dsbridge.call` 在该调用里把 `CUE` 扩展数据写入作品 JSON（兼容 `text` / `dataUrl`）。
 - 改完 smali 用 `npm run apk` 真机验证（Wi-Fi adb 大包 push 易断，可改用 `adb install -r -d --streaming`）。
 
@@ -110,8 +110,8 @@ bn/
 src/                     ② CUELoader 源码
   core/                  env.js / store.js / utils.js / probe.js
   adapters/              base.js + kitten/kittenPlayer/kitten4/kitten4Player/kn/knPlayer/bn/bnPlayer + index.js
-  ui/                    styles.js（统一样式表）/ theme.js（mdui 主题）/ toast.js / shop.js / changelog.js / assets/
-  features/              install/import/workdata/toolbox/block-images/block-factory/bn/fix/expose/main/turbowarp
+  ui/                    styles.js（统一样式表）/ theme.js（mdui 主题）/ toast.js / shop.js / work-config.js / changelog.js / assets/
+  features/              install/import/workdata/toolbox/block-images/block-factory/bn/fix/expose/main/turbowarp/work-config
   features/kn/           KittenN 专属特性：knpro.js / block-search.js / version-dialog.js
   index.js  meta.txt  vendor/
 scripts/                 构建、校验、打包脚本
@@ -136,6 +136,7 @@ classes*_smali/ other/ res/ icon/   逆向资源与存档（gitignore，勿动�
 - **KN 专属特性放 `src/features/kn/`**（`knpro` / `block-search` / `block-text` / `version-dialog`），只在 `isEnv(ENV.KN, ENV.KN_PLAYER)` 分支里使用；通用能力不要往这个目录里放。
 - **KN 文本互转（`features/kn/block-text.js`）**：宿主「复制所有积木文本 / 粘贴文本为积木」由两个懒创建的单例承担（`blockGenerater` 管文本→积木、`blockParser` 管积木→文本），各自持一份 `configOptions`（`blocksOptions` 关键字→`{type,args}`、`chineseNameDict` type→关键字），里面只有内置积木。扩展安装时按 `message0`/`args0` 生成等价条目注入这两个单例，卸载时撤掉。
   改动注意四点：① 两个单例在构造时各把传入配置包成 `new ly(cfg)` 的**私有副本、之后只读**（宿主每次转文本只把 `getBcmTranslatorConfigOptions()` 重新并进 BlockGenerater，BlockParser 再无合并机会），所以必须在单例的 `parse` / `generateBlockJsons` 上挂钩子，在**读配置那一刻**补登记，不能只在安装时改一次；② 关键字是 `扩展type_静态文字`（改 `message0` 静态文字 = 旧文本贴不回来）；③ 事件积木**不要**加进 `topBlocks`（宿主会把它的 `next` 折进不存在的 DO 语句槽，整段积木体会丢）；④ 探测宿主单例只能走 `scanCachedModules` / `probeFactories`，禁止全量遍历。
+- **作品配置（`features/work-config.js` + `ui/work-config.js`）**：配置项在 `WORK_CONFIG_SCHEMA` 里用 JS 声明（`switch` / `switch-number`，带 `runtimeKey` 的项启用时写入 `run_mgr.config.config[runtimeKey]`），弹窗按 schema 渲染 MDUI 非全屏对话框，保存在作品数据 `CUE_CONFIG`。编辑器菜单（扩展商城之后）与 KN 原生菜单都提供入口；编辑器和播放器都会应用配置（克隆限制、隐藏更新日志、自动运行，自动运行由各 adapter 的 `autoRun()` 适配宿主按钮/桥接）。
 - **宿主 webpack 模块探测一律走 `src/core/probe.js`**：`scanCachedModules` 只读 `req.c`（零副作用，常规路径）；`probeFactories` 先用工厂源码静态过滤、只实例化命中的极少数模块，作为兜底。
   **禁止 `for (const id of Object.keys(webpackReq.m)) webpackReq(id)` 这类全量遍历**：它会把背包、画板等尚未加载的 React 面板按 id 顺序提前实例化，循环依赖在那一刻被错误截断后，面板作用域里捕获到的组件永久是 `undefined`，宿主渲染即抛 React error #130。
   兜底探测命中后**不要清理 `webpackReq.c`**：heart / DialogApi 这类宿主单例会因宿主重新执行工厂而变成第二个实例，钩子挂到孤儿对象上。`npm run test:probe` 用循环依赖模型守着这两条底线。
