@@ -163,6 +163,12 @@ npm run check        # build + verify + verify:bn + smoke，提交前必跑
 
 只有 `loader.js` 需要同步到根目录（页面用 `<script src="loader.js">` 引入）；它引用的两个文件本来就在 `dist/`。
 
+`scripts/build.mjs` 的构建行为：
+
+- 四个目标（CUELoader 原版 / 压缩版、BN loader / utils）**并行构建**，结束后打印每个产物的原始体积与 gzip 体积。
+- `--watch` 通过 esbuild 插件的 `onEnd` 立即回写产物并同步 `loader.js`（不再 400ms 轮询）；`src/meta.txt`、`src/vendor/base64.js`、`src/vendor/mdui.js` 已挂进 watch 依赖，改 userscript 头或 vendor 会直接热更新进 `dist/CUELoader.user*.js`，无需重启。
+- 所有路径基于脚本定位到的仓库根目录（不依赖 cwd），`dist/meta.json` 的 `bytes` 含内联 banner。
+
 ### 校验脚本与基线
 
 | 命令 | 作用 |

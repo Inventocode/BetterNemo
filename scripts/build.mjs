@@ -1,28 +1,35 @@
 // 统一构建入口：CUELoader（扩展引擎）+ BetterNemo（loader/utils）四类产物。
 //
-//   node scripts/build.mjs            一次性构建到 dist/
-//   node scripts/build.mjs --watch    监听增量构建
+//   node scripts/build.mjs            一次性构建到 dist/（四个目标并行）
+//   node scripts/build.mjs --watch    监听增量构建（每次重建后立即回写产物并同步）
 //   node scripts/build.mjs --sync     构建后同步到运行时路径（仅 loader.js；其余留在 dist/ 由 loader 引用）
 //   node scripts/build.mjs --min      BN 层也压缩（默认不压缩，便于真机排查）
+//
+// 实现说明：
+//   - 所有目标都走 write:false + onEnd 自己落盘：这样 CUELoader 的 userscript 头
+//     （meta.txt + base64.js + mdui.js）可以在每次重建时重新读取，watch 下改 vendor
+//     也会触发热更新；banner 里的文件在入口的 onLoad 里挂进 esbuild 的 watch 依赖图。
+//   - 路径全部基于脚本所在仓库根目录，不依赖执行时的 cwd。
 
 import * as esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { performance } from "node:perf_hooks";
 
-const root = process.cwd();
+const root = path.resolve(import.meta.dirname, "..");
+const abs = (...parts) => path.join(root, ...parts);
+const read = (rel) => fs.readFileSync(abs(rel), "utf8");
+
 const argv = new Set(process.argv.slice(2));
 const WATCH = argv.has("--watch");
 const SYNC = argv.has("--sync");
 const MIN_BN = argv.has("--min");
 
-const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
-
-// CUELoader 的 userscript 头 + 两个 vendor（原样注入，不参与模块转换）
-const cuelBanner =
-    read("src/meta.txt") + "\n" +
-    read("src/vendor/base64.js") + "\n" +
-    read("src/vendor/mdui.js") + "\n";
+// CUELoader 的 userscript 头 + 两个 vendor（原样拼在入口文件前面，不参与模块转换）
+const CUEL_BANNER_FILES = ["src/meta.txt", "src/vendor/base64.js", "src/vendor/mdui.js"];
+const readCuelBanner = () => CUEL_BANNER_FILES.map(read).join("\n") + "\n";
 
 const cuelCommon = {
     entryPoints: ["src/index.js"],
@@ -32,7 +39,6 @@ const cuelCommon = {
     target: "esnext",
     charset: "utf8",
     legalComments: "none",
-    banner: { js: cuelBanner },
 };
 
 const bnBanner = (src) => `// AUTO-GENERATED from ${src} — 请修改 bn/ 下的源码后重新 npm run build\n`;
@@ -49,16 +55,20 @@ const bnCommon = {
 const targets = [
     {
         name: "cueloader",
+        kind: "cuel",
         options: { ...cuelCommon, minify: false, outfile: "dist/CUELoader.user.js", metafile: true },
+        meta: true,
         syncTo: null,
     },
     {
         name: "cueloader:min",
+        kind: "cuel",
         options: { ...cuelCommon, minify: true, outfile: "dist/CUELoader.user.min.js" },
         syncTo: null,
     },
     {
         name: "bn:loader",
+        kind: "bn",
         options: {
             ...bnCommon,
             entryPoints: ["bn/loader/index.js"],
@@ -70,6 +80,7 @@ const targets = [
     },
     {
         name: "bn:utils",
+        kind: "bn",
         options: {
             ...bnCommon,
             entryPoints: ["bn/utils/index.js"],
@@ -81,17 +92,68 @@ const targets = [
     },
 ];
 
-const kb = (file) => (fs.statSync(path.join(root, file)).size / 1024).toFixed(1) + " KB";
+const formatBytes = (bytes) => (bytes / 1024).toFixed(1) + " KB";
 
-function syncOutputs() {
-    for (const t of targets) {
-        if (!t.syncTo) continue;
-        const from = path.join(root, t.options.outfile);
-        const to = path.join(root, t.syncTo);
-        fs.mkdirSync(path.dirname(to), { recursive: true });
-        fs.copyFileSync(from, to);
-        console.log(`  sync  ${t.options.outfile} -> ${t.syncTo}`);
+function syncFile(from, to) {
+    const dst = abs(to);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(abs(from), dst);
+    return dst;
+}
+
+function writeTarget(t, result) {
+    const output = result.outputFiles?.[0];
+    if (!output) return null;
+
+    // esbuild 的 banner 选项会在 banner 末尾补一个换行，这里手动拼接时保持同样格式
+    const code = t.kind === "cuel" ? `${readCuelBanner()}\n${output.text}` : output.text;
+    const outfile = abs(t.options.outfile);
+    fs.mkdirSync(path.dirname(outfile), { recursive: true });
+    fs.writeFileSync(outfile, code);
+
+    if (t.meta && result.metafile) {
+        // 手动拼接 banner 后 esbuild 的 bytes 只统计了模块代码，这里还原成完整产物大小
+        const metaOut = result.metafile.outputs[t.options.outfile.replaceAll("\\", "/")];
+        if (metaOut) metaOut.bytes = Buffer.byteLength(code);
+        fs.writeFileSync(abs("dist/meta.json"), JSON.stringify(result.metafile, null, 2));
     }
+    if (SYNC && t.syncTo) syncFile(t.options.outfile, t.syncTo);
+    return Buffer.byteLength(code);
+}
+
+/** 给目标加 plugins：CUELoader 额外挂 banner 依赖 + 每次构建后自己落盘 / 同步 */
+function pluginFor(t) {
+    let startedAt = 0;
+    return {
+        name: `better-nemo:${t.name}`,
+        setup(build) {
+            if (t.kind === "cuel") {
+                // banner 文件不在模块图里，重读入口并把它挂成 watch 依赖（入口内容原样返回，产物不变）
+                build.onLoad({ filter: /[\\/]src[\\/]index\.js$/ }, (args) => ({
+                    contents: fs.readFileSync(args.path, "utf8"),
+                    loader: "js",
+                    watchFiles: CUEL_BANNER_FILES.map((f) => abs(f)),
+                }));
+            }
+
+            build.onStart(() => {
+                startedAt = performance.now();
+            });
+
+            build.onEnd((result) => {
+                if (result.errors.length) return;
+                const bytes = writeTarget(t, result);
+                if (bytes == null) return;
+                if (WATCH) {
+                    const ms = Math.round(performance.now() - startedAt);
+                    const synced = SYNC && t.syncTo ? `  sync -> ${t.syncTo}` : "";
+                    console.log(
+                        `  rebuilt ${t.name.padEnd(14)} ${t.options.outfile.padEnd(30)} ${formatBytes(bytes).padStart(9)}  ${String(ms).padStart(4)} ms${synced}`,
+                    );
+                }
+            });
+        },
+    };
 }
 
 /**
@@ -105,7 +167,7 @@ function warnPlayerDrift() {
     const manifest = path.join(playerDir, "cuel.version.json");
     if (!fs.existsSync(manifest)) return;
     try {
-        const dist = path.join(root, "dist/CUELoader.user.min.js");
+        const dist = abs("dist/CUELoader.user.min.js");
         const sha = crypto.createHash("sha256").update(fs.readFileSync(dist)).digest("hex");
         const recorded = JSON.parse(fs.readFileSync(manifest, "utf8")).sha256;
         if (recorded !== sha) {
@@ -117,38 +179,59 @@ function warnPlayerDrift() {
     }
 }
 
-fs.mkdirSync(path.join(root, "dist"), { recursive: true });
+fs.mkdirSync(abs("dist"), { recursive: true });
 
-if (WATCH) {
-    const contexts = await Promise.all(targets.map((t) => esbuild.context(t.options)));
-    await Promise.all(contexts.map((c) => c.watch()));
-    if (SYNC) {
-        // watch 下每次重建后同步：用 esbuild 插件更精确，这里用轮询保持实现简单可靠
-        let snapshot = new Map();
-        setInterval(() => {
-            let dirty = false;
-            for (const t of targets) {
-                const f = path.join(root, t.options.outfile);
-                if (!fs.existsSync(f)) continue;
-                const stamp = fs.statSync(f).mtimeMs;
-                if (snapshot.get(f) !== stamp) {
-                    snapshot.set(f, stamp);
-                    dirty = true;
-                }
-            }
-            if (dirty) syncOutputs();
-        }, 400);
-    }
-    console.log("watching... (Ctrl+C 结束)");
-} else {
-    for (const t of targets) {
-        const result = await esbuild.build(t.options);
-        if (result.metafile) {
-            fs.writeFileSync(path.join(root, "dist/meta.json"), JSON.stringify(result.metafile, null, 2));
+const contexts = [];
+
+try {
+    if (WATCH) {
+        for (const t of targets) {
+            const context = await esbuild.context({
+                ...t.options,
+                absWorkingDir: root,
+                write: false,
+                plugins: [pluginFor(t)],
+            });
+            contexts.push(context);
         }
+        // watch() 会先触发一次构建，之后每次文件变化重建时 onEnd 立即落盘 + 同步
+        await Promise.all(contexts.map((c) => c.watch()));
+        const cleanup = async () => {
+            await Promise.all(contexts.map((c) => c.dispose()));
+            process.exit(0);
+        };
+        process.once("SIGINT", cleanup);
+        process.once("SIGTERM", cleanup);
+        console.log("watching... (Ctrl+C 结束)");
+    } else {
+        const startedAt = performance.now();
+        await Promise.all(
+            targets.map((t) =>
+                esbuild.build({
+                    ...t.options,
+                    absWorkingDir: root,
+                    write: false,
+                    plugins: [pluginFor(t)],
+                }),
+            ),
+        );
+        console.log(`build ok (${Math.round(performance.now() - startedAt)} ms):`);
+        for (const t of targets) {
+            const buf = fs.readFileSync(abs(t.options.outfile));
+            const gzip = zlib.gzipSync(buf).length;
+            console.log(
+                `  ${t.name.padEnd(14)} ${t.options.outfile.padEnd(32)} ${formatBytes(buf.length).padStart(9)}  (gzip ${formatBytes(gzip)})`,
+            );
+        }
+        if (SYNC) {
+            for (const t of targets) {
+                if (t.syncTo) console.log(`  sync  ${t.options.outfile} -> ${t.syncTo}`);
+            }
+        }
+        warnPlayerDrift();
     }
-    console.log("build ok:");
-    for (const t of targets) console.log(`  ${t.name.padEnd(14)} ${t.options.outfile.padEnd(32)} ${kb(t.options.outfile)}`);
-    if (SYNC) syncOutputs();
-    warnPlayerDrift();
+} catch (err) {
+    await Promise.all(contexts.map((c) => c.dispose().catch(() => {})));
+    console.error(err?.message || err);
+    process.exit(1);
 }
